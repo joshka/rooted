@@ -1,0 +1,122 @@
+# rooted
+
+rooted is a small self-hosted filesystem visualizer that scans one or more configured filesystem
+roots, stores point-in-time snapshots in SQLite, and presents a web UI for disk usage, diffs, and
+in-progress rescans.
+
+## Status
+
+This repository contains the first release-quality MVP. The product is intentionally narrow:
+single-container deployment, scan-based updates, no in-app auth, and live visibility into partial
+results while a scan is still running.
+
+## Screenshots
+
+Screenshot placeholders:
+
+- Overview page
+- Treemap drill-down
+- Path detail with freshness badges
+- Scan history and progress panel
+
+## Core Features
+
+- Manual scans with persisted history in SQLite
+- Live scan progress with current path and counters
+- Partial results while a scan is still running
+- Fresh versus stale subtree merging during rescans
+- Overview, treemap, path detail, and scan history pages
+- Latest-versus-previous comparison via JSON API and UI
+- Single-container Docker deployment with the backend serving built frontend assets
+
+## Architecture Summary
+
+- Backend: Rust + Axum
+- Persistence: SQLite
+- Frontend: Vue + Vite
+- Visualization: Apache ECharts treemap
+- Deployment: one Docker container, one writable volume for data, one read-only mounted scan root
+
+The backend persists completed subtrees as they finish scanning. While a rescan is running, query
+endpoints merge fresh rows from the new scan with stale rows from the previous completed scan. That
+is how the UI can show partial results without pretending to be a continuous filesystem watcher.
+
+## Local Development
+
+1. Start the backend:
+
+```bash
+cargo run --manifest-path backend/Cargo.toml
+```
+
+1. Start the frontend dev server in another shell:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+1. Open `http://127.0.0.1:5173`.
+
+By default the backend scans the current directory and stores SQLite data in `backend/dev-data`.
+
+## Docker Usage
+
+Build and run with Docker Compose:
+
+```bash
+docker compose up --build
+```
+
+Important mounts:
+
+- `/data`: writable SQLite and runtime data
+- `/scan`: read-only filesystem root to inspect
+
+## Configuration
+
+Key environment variables:
+
+- `ROOTED_DATABASE_PATH`: SQLite file path
+- `ROOTED_SCAN_ROOTS`: comma-separated allowed scan roots
+- `ROOTED_BIND_ADDR`: HTTP bind address
+- `ROOTED_STATIC_DIR`: built frontend asset directory
+- `ROOTED_SCAN_INTERVAL_SECONDS`: optional fixed-interval scheduled scans
+
+See [`docs/deployment.md`](/Users/joshka/local/rooted/docs/deployment.md) for deployment details.
+
+## Reverse Proxy and Auth Guidance
+
+rooted assumes auth happens outside the app. Typical deployments should put it behind:
+
+- Caddy, Nginx, or Traefik
+- an external auth layer such as Authelia, oauth2-proxy, or a reverse-proxy OIDC integration
+
+Do not expose rooted directly to the public internet without protection. The app does not trust or
+consume forwarded identity headers by default.
+
+## MVP Caveats
+
+- The scanner runs in-process and does not support cancellation yet.
+- Partial results are surfaced at subtree granularity, not event-by-event file watching.
+- Non-fatal scan errors are recorded and shown, but there is no separate remediation workflow.
+- The UI is desktop-first and intentionally utilitarian.
+
+## Documentation
+
+- [Product](/Users/joshka/local/rooted/docs/product.md)
+- [Architecture](/Users/joshka/local/rooted/docs/architecture.md)
+- [API](/Users/joshka/local/rooted/docs/api.md)
+- [Development](/Users/joshka/local/rooted/docs/development.md)
+- [Deployment](/Users/joshka/local/rooted/docs/deployment.md)
+- [Release](/Users/joshka/local/rooted/docs/release.md)
+- [Engineering Guidelines](/Users/joshka/local/rooted/docs/engineering-guidelines.md)
+
+## Roadmap
+
+- richer historical trend charts
+- more scan scheduling controls
+- cancellation and retry behavior for long scans
+- better issue surfacing for unreadable paths
+- optional multiple-root UI filtering improvements

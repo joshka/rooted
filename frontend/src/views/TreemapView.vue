@@ -1,0 +1,102 @@
+<script setup lang="ts">
+import * as echarts from 'echarts';
+import { onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+
+import FreshnessBadge from '../components/FreshnessBadge.vue';
+import type { TreemapResponse } from '../composables/api';
+import { getTreemap } from '../composables/api';
+import { formatBytes } from '../composables/format';
+
+const route = useRoute();
+const router = useRouter();
+const chartElement = ref<HTMLElement | null>(null);
+const payload = ref<TreemapResponse | null>(null);
+const error = ref<string | null>(null);
+
+let chart: echarts.ECharts | null = null;
+
+async function loadTreemap() {
+  const rootPath = route.query.root_path?.toString();
+  const path = route.query.path?.toString() || rootPath || '';
+  if (!path) return;
+
+  try {
+    payload.value = await getTreemap(rootPath, path);
+    error.value = null;
+    renderChart();
+  } catch (value) {
+    error.value = value instanceof Error ? value.message : String(value);
+  }
+}
+
+function renderChart() {
+  if (!chartElement.value || !payload.value) return;
+  if (!chart) {
+    chart = echarts.init(chartElement.value);
+    chart.on('click', (params) => {
+      const data = params.data as { path?: string } | null | undefined;
+      const nextPath = typeof data?.path === 'string' ? data.path : null;
+      if (nextPath) {
+        void router.push({ path: '/treemap', query: { root_path: route.query.root_path, path: nextPath } });
+      }
+    });
+  }
+
+  chart.setOption({
+    tooltip: {
+      formatter: (params: { data: { path: string; value: number; freshness: string } }) =>
+        `${params.data.path}<br/>${formatBytes(params.data.value)}<br/>${params.data.freshness}`,
+    },
+    series: [
+      {
+        type: 'treemap',
+        roam: false,
+        nodeClick: false,
+        breadcrumb: { show: false },
+        data: payload.value.children.map((child) => ({
+          name: child.name,
+          path: child.path,
+          freshness: child.freshness,
+          value: child.size_bytes,
+          itemStyle: {
+            color:
+              child.freshness === 'fresh'
+                ? '#1e6f5c'
+                : child.freshness === 'scanning'
+                  ? '#c78c14'
+                  : child.freshness === 'stale'
+                    ? '#58626b'
+                    : '#8b8f94',
+          },
+        })),
+        label: {
+          show: true,
+          formatter: '{b}',
+        },
+      },
+    ],
+  });
+}
+
+onMounted(loadTreemap);
+watch(() => route.fullPath, loadTreemap);
+</script>
+
+<template>
+  <section class="view">
+    <header class="view-header">
+      <div>
+        <p class="eyebrow">Treemap</p>
+        <h1>{{ payload?.summary.name || 'Treemap' }}</h1>
+      </div>
+      <FreshnessBadge v-if="payload" :freshness="payload.summary.freshness" />
+    </header>
+    <p v-if="error" class="error-banner">{{ error }}</p>
+    <p v-else-if="!payload" class="subtle">Loading treemap…</p>
+    <div v-else>
+      <p class="subtle">Click a block to drill into that subpath.</p>
+      <div ref="chartElement" class="treemap-panel"></div>
+    </div>
+  </section>
+</template>
