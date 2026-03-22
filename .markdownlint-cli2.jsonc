@@ -7,6 +7,5 @@
       "tables": false
     }
   },
-  "globs": ["**/*.md", "!frontend/node_modules/**"]
+  "globs": ["**/*.md", "!frontend/node_modules/**", "!.artifacts/**"]
 }
-
