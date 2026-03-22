@@ -34,6 +34,8 @@
 - Use `jj` for local history shaping and `gh` for GitHub publishing tasks.
 - Standard merge path is GitHub PR flow. For any non-trivial change, push a review branch and open
   or update a PR instead of pushing directly to `main`.
+- After pushing or updating a PR branch, watch the GitHub checks through completion and follow up on
+  failures instead of assuming the branch is done once it is pushed.
 - GitHub PRs are merged with squash using the PR title and description, so write PR metadata as the
   final history entry you want preserved on `main`.
 - PR descriptions should summarize the complete work that will land after the squash merge, not
