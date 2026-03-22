@@ -23,7 +23,12 @@ jobs:
       - name: Frontend test
         working-directory: frontend
         run: npm test
+      - name: Playwright browser install
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Frontend e2e
+        working-directory: frontend
+        run: npm run test:e2e
       - name: Frontend build
         working-directory: frontend
         run: npm run build
-

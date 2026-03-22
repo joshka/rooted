@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import * as echarts from 'echarts';
-import { onMounted, ref, watch } from 'vue';
+import { nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import FreshnessBadge from '../components/FreshnessBadge.vue';
@@ -24,6 +24,7 @@ async function loadTreemap() {
   try {
     payload.value = await getTreemap(rootPath, path);
     error.value = null;
+    await nextTick();
     renderChart();
   } catch (value) {
     error.value = value instanceof Error ? value.message : String(value);

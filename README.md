@@ -12,12 +12,27 @@ results while a scan is still running.
 
 ## Screenshots
 
-Screenshot placeholders:
+Screenshots are generated locally with Playwright and published as external GitHub-hosted assets
+instead of being committed into the repository.
 
-- Overview page
-- Treemap drill-down
-- Path detail with freshness badges
-- Scan history and progress panel
+Use `cd frontend && npm run capture:screenshots` to refresh the current screenshot set under
+`.artifacts/playwright/screenshots` before uploading them externally.
+
+### Overview
+
+![Rooted overview](https://github.com/joshka/rooted/releases/download/readme-assets/overview.png)
+
+### Treemap
+
+![Rooted treemap](https://github.com/joshka/rooted/releases/download/readme-assets/treemap.png)
+
+### Path Detail
+
+![Rooted path detail](https://github.com/joshka/rooted/releases/download/readme-assets/path-detail.png)
+
+### Scans
+
+![Rooted scan history](https://github.com/joshka/rooted/releases/download/readme-assets/scans.png)
 
 ## Core Features
 

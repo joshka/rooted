@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "npm run build && playwright test",
+    "capture:screenshots": "npm run build && playwright test --grep @screenshots"
   },
   "dependencies": {
     "echarts": "^5.6.0",
@@ -15,6 +17,7 @@
     "vue-router": "^4.5.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.55.0",
     "@types/node": "^24.3.0",
     "@vitejs/plugin-vue": "^6.0.1",
     "@vue/test-utils": "^2.4.6",
@@ -25,4 +28,3 @@
     "vue-tsc": "^2.1.10"
   }
 }
-

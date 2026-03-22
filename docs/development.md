@@ -28,6 +28,20 @@ cd frontend
 npm test
 ```
 
+1. Run browser smoke tests and capture screenshots into ignored local artifacts:
+
+```bash
+cd frontend
+npm run test:e2e
+```
+
+1. Capture the current screenshot set for issue, PR, or release uploads:
+
+```bash
+cd frontend
+npm run capture:screenshots
+```
+
 1. Start the backend:
 
 ```bash
@@ -59,6 +73,8 @@ The MVP was built in these phases:
 - The UI fetches pages directly from the API without a global store. That keeps data flow visible.
 - Scheduled scans are optional and driven by one interval environment variable instead of a job
   subsystem.
+- Playwright-generated screenshots are written under `.artifacts/playwright` and should be uploaded
+  to GitHub issues, pull requests, or release assets rather than committed to the repository.
 
 ## Engineering Guidelines
 
