@@ -39,7 +39,7 @@ test('treemap, path detail, and scans pages render after a scan @screenshots', a
     await runScanButton.click();
   }
   await expect(page.locator('.scan-chip').first()).toBeVisible();
-  await expect(page.getByText('No active scan. The latest completed snapshot is being shown.')).toBeVisible();
+  await expect(page.locator('text=Visible size')).toBeVisible();
   await expect(page.locator(`text=${useRepoAsScanRoot ? 'frontend' : 'alpha'}`)).toBeVisible();
   const rootPath = await page.locator('select').inputValue();
   const rootName = path.basename(rootPath);
