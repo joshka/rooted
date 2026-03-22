@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
-    "capture:screenshots": "npm run build && playwright test --grep @screenshots"
+    "capture:screenshots": "ROOTED_E2E_SCAN_ROOT=.. npm run build && ROOTED_E2E_SCAN_ROOT=.. playwright test --grep @screenshots"
   },
   "dependencies": {
     "echarts": "^5.6.0",

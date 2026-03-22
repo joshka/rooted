@@ -16,7 +16,9 @@ Screenshots are generated locally with Playwright and published as external GitH
 instead of being committed into the repository.
 
 Use `cd frontend && npm run capture:screenshots` to refresh the current screenshot set under
-`.artifacts/playwright/screenshots` before uploading them externally.
+`.artifacts/playwright/screenshots` before uploading them externally. That command uses the repo
+itself as the source material for a curated scan fixture so the README images reflect the actual
+rooted project tree without depending on local build artifacts or generated directories.
 
 ### Overview
 

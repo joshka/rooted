@@ -42,6 +42,10 @@ cd frontend
 npm run capture:screenshots
 ```
 
+`npm run test:e2e` uses a deterministic fixture tree. `npm run capture:screenshots` builds a
+curated fixture from the rooted repository itself so the published README images match the project
+without depending on local build artifacts or tool caches.
+
 1. Start the backend:
 
 ```bash

@@ -5,8 +5,12 @@ import process from 'node:process';
 
 const frontendDir = process.cwd();
 const repoRoot = path.resolve(frontendDir, '..');
-const fixtureRoot = path.join(frontendDir, 'e2e', 'fixtures', 'scan-root');
-const artifactsDir = path.join(repoRoot, '.artifacts', 'playwright');
+const defaultFixtureRoot = path.join(frontendDir, 'e2e', 'fixtures', 'scan-root');
+const repoScreenshotRoot = path.join(artifactsDirFor(repoRoot), 'rooted');
+const configuredScanRoot = process.env.ROOTED_E2E_SCAN_ROOT
+  ? buildScreenshotRoot(repoRoot, repoScreenshotRoot)
+  : defaultFixtureRoot;
+const artifactsDir = artifactsDirFor(repoRoot);
 const databasePath = path.join(artifactsDir, 'rooted-e2e.db');
 const staticDir = path.join(frontendDir, 'dist');
 
@@ -14,7 +18,7 @@ fs.mkdirSync(artifactsDir, { recursive: true });
 fs.rmSync(databasePath, { force: true });
 
 process.env.ROOTED_DATABASE_PATH = databasePath;
-process.env.ROOTED_SCAN_ROOTS = fixtureRoot;
+process.env.ROOTED_SCAN_ROOTS = configuredScanRoot;
 process.env.ROOTED_STATIC_DIR = staticDir;
 process.env.ROOTED_BIND_ADDR = '127.0.0.1:3000';
 process.env.ROOTED_SCAN_INTERVAL_SECONDS = '';
@@ -37,4 +41,33 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     child.kill(signal);
   });
+}
+
+function artifactsDirFor(repoRoot) {
+  return path.join(repoRoot, '.artifacts', 'playwright');
+}
+
+function buildScreenshotRoot(repoRoot, targetRoot) {
+  fs.rmSync(targetRoot, { recursive: true, force: true });
+  fs.mkdirSync(targetRoot, { recursive: true });
+
+  const selections = [
+    '.github',
+    'backend',
+    'docs',
+    'frontend/src',
+    'frontend/package.json',
+    'Cargo.toml',
+    'README.md',
+    'docker-compose.yml',
+  ];
+
+  for (const relativePath of selections) {
+    const source = path.join(repoRoot, relativePath);
+    const destination = path.join(targetRoot, relativePath);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.cpSync(source, destination, { recursive: true });
+  }
+
+  return targetRoot;
 }

@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test';
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(currentDir, '..', '..');
 const screenshotDir = path.join(repoRoot, '.artifacts', 'playwright', 'screenshots');
+const useRepoAsScanRoot = process.env.ROOTED_E2E_SCAN_ROOT === '..';
 
 test('overview scan flow works end-to-end @screenshots', async ({ page }) => {
   await fs.mkdir(screenshotDir, { recursive: true });
@@ -18,7 +19,8 @@ test('overview scan flow works end-to-end @screenshots', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Current disk usage' })).toBeVisible();
   await expect(page.locator('text=Visible size')).toBeVisible();
   await expect(page.locator('text=Largest direct children')).toBeVisible();
-  await expect(page.locator('text=alpha')).toBeVisible();
+  await expect(page.locator('tbody tr')).not.toHaveCount(0);
+  await expect(page.locator(`text=${useRepoAsScanRoot ? 'frontend' : 'alpha'}`)).toBeVisible();
 
   await page.screenshot({
     path: path.join(screenshotDir, 'overview.png'),
@@ -38,11 +40,12 @@ test('treemap, path detail, and scans pages render after a scan @screenshots', a
   }
   await expect(page.locator('.scan-chip').first()).toBeVisible();
   await expect(page.getByText('No active scan. The latest completed snapshot is being shown.')).toBeVisible();
-  await expect(page.locator('text=alpha')).toBeVisible();
+  await expect(page.locator(`text=${useRepoAsScanRoot ? 'frontend' : 'alpha'}`)).toBeVisible();
   const rootPath = await page.locator('select').inputValue();
+  const rootName = path.basename(rootPath);
 
   await page.goto(`/treemap?root_path=${encodeURIComponent(rootPath)}&path=${encodeURIComponent(rootPath)}`);
-  await expect(page.getByRole('heading', { name: /scan-root/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: new RegExp(rootName, 'i') })).toBeVisible();
   await expect(page.getByText('Click a block to drill into that subpath.')).toBeVisible();
   await expect(page.locator('.treemap-panel canvas')).toHaveCount(1);
   await page.waitForTimeout(500);
@@ -54,8 +57,8 @@ test('treemap, path detail, and scans pages render after a scan @screenshots', a
   await page.goto(`/path?root_path=${encodeURIComponent(rootPath)}&path=${encodeURIComponent(rootPath)}`);
   await expect(page.getByRole('heading', { name: 'Children' })).toBeVisible();
   await expect(page.locator('tbody tr')).not.toHaveCount(0);
-  await expect(page.locator('text=alpha')).toBeVisible();
-  await expect(page.locator('text=beta')).toBeVisible();
+  await expect(page.locator(`text=${useRepoAsScanRoot ? 'backend' : 'alpha'}`)).toBeVisible();
+  await expect(page.locator(`text=${useRepoAsScanRoot ? 'frontend' : 'beta'}`)).toBeVisible();
   await page.screenshot({
     path: path.join(screenshotDir, 'path-detail.png'),
     fullPage: true,
