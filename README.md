@@ -20,6 +20,11 @@ Use `cd frontend && npm run capture:screenshots` to refresh the current screensh
 itself as the source material for a curated scan fixture so the README images reflect the actual
 rooted project tree without depending on local build artifacts or generated directories.
 
+If you want a treemap of this repository specifically, run `cd frontend && npm run capture:screenshots`
+and use the generated [`treemap.png`](/Users/joshka/local/rooted/.artifacts/playwright/screenshots/treemap.png).
+Plain `npm run test:e2e` uses the deterministic `alpha` and `beta` fixture directories instead, so
+those names appearing in the UI means the repo-backed screenshot flow was not the one being used.
+
 ### Overview
 
 ![Rooted overview](https://github.com/joshka/rooted/releases/download/readme-assets/overview.png)
