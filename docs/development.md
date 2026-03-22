@@ -5,8 +5,12 @@
 - Rust 1.92+
 - Node 24+
 - npm 11+
+- just 1.47+
 
 ## Local Workflow
+
+The repository uses a `justfile` for the common project commands. Run `just` at the repo root to
+see the available recipes.
 
 1. Install frontend dependencies:
 
@@ -18,21 +22,19 @@ npm install
 1. Run backend tests:
 
 ```bash
-cargo test --workspace
+just backend-test
 ```
 
 1. Run frontend tests:
 
 ```bash
-cd frontend
-npm test
+just frontend-test
 ```
 
 1. Run browser smoke tests and capture screenshots into ignored local artifacts:
 
 ```bash
-cd frontend
-npm run test:e2e
+just frontend-e2e
 ```
 
 1. Capture the current screenshot set for issue, PR, or release uploads:
@@ -49,14 +51,13 @@ without depending on local build artifacts or tool caches.
 1. Start the backend:
 
 ```bash
-cargo run --manifest-path backend/Cargo.toml
+just dev-backend
 ```
 
 1. Start the frontend dev server:
 
 ```bash
-cd frontend
-npm run dev
+just dev-frontend
 ```
 
 ## Incremental Implementation Notes

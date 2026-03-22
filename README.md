@@ -60,18 +60,20 @@ is how the UI can show partial results without pretending to be a continuous fil
 
 ## Local Development
 
+The repository exposes common development commands through `just`. Run `just` to list the
+available recipes.
+
 1. Start the backend:
 
 ```bash
-cargo run --manifest-path backend/Cargo.toml
+just dev-backend
 ```
 
 1. Start the frontend dev server in another shell:
 
 ```bash
-cd frontend
-npm install
-npm run dev
+cd frontend && npm install
+just dev-frontend
 ```
 
 1. Open `http://127.0.0.1:5173`.

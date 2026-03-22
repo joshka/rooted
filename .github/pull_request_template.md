@@ -6,8 +6,8 @@
 
 ## Verification
 
-- [ ] `cargo test --workspace`
-- [ ] `npm test` in `frontend`
+- [ ] `just backend-test`
+- [ ] `just frontend-test`
 - [ ] screenshots attached when UI changed
 
 ## Risks

@@ -9,26 +9,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@just
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - name: Rust fmt
-        run: cargo fmt --all --check
-      - name: Rust test
-        run: cargo test --workspace
+        run: just backend-fmt-check
       - name: Frontend install
-        working-directory: frontend
-        run: npm install
+        run: just frontend-install
+      - name: Rust test
+        run: just backend-test
       - name: Frontend test
-        working-directory: frontend
-        run: npm test
+        run: just frontend-test
       - name: Playwright browser install
-        working-directory: frontend
-        run: npx playwright install --with-deps chromium
+        run: just frontend-playwright-install
       - name: Frontend e2e
-        working-directory: frontend
-        run: npm run test:e2e
+        run: just frontend-e2e
       - name: Frontend build
-        working-directory: frontend
-        run: npm run build
+        run: just frontend-build
