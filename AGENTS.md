@@ -6,6 +6,20 @@
   you uncover adjacent work that should be tracked and addressed later.
 - Keep those issues concrete and bounded. Prefer product, operational, or technical follow-up work
   over documenting one-off operator actions.
+- If a small follow-up is clear, isolated, and faster to land than to track, it can go into its
+  own small change and PR without first opening a GitHub issue.
+- GitHub issues synced into Linear may still need manual assignment to the `Rooted` project.
+
+## Version Control
+
+- Use `jj` for local history shaping and `gh` for GitHub publishing tasks.
+- Standard merge path is GitHub PR flow. For any non-trivial change, push a review branch and open
+  or update a PR instead of pushing directly to `main`.
+- Use `joshka/<name>` bookmarks for review branches so the jj and GitHub views stay aligned.
+- Keep changes atomic. If a process note or small cleanup does not belong in the current product
+  change, put it in a separate change from `main`.
+- When a PR fully completes a tracked GitHub issue, include a closing reference such as `Closes
+  #12` in the PR body so GitHub and Linear stay in sync.
 
 ## Screenshot Policy
 
