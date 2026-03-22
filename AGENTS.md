@@ -22,6 +22,9 @@
 - `jj desc` entries can stay narrower and describe the specific code change in the current working
   copy. If something matters for long-term history, make sure it is also captured in the code, docs,
   or PR body.
+- When updating an open PR to fix CI, review feedback, or another follow-up issue, add a short PR
+  comment describing the update. Those notes help explain the review flow later even when they do
+  not belong in the final squash-merge message.
 - Use `joshka/<name>` bookmarks for review branches so the jj and GitHub views stay aligned.
 - Keep changes atomic. If a process note or small cleanup does not belong in the current product
   change, put it in a separate change from `main`.
