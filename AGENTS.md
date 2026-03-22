@@ -17,6 +17,11 @@
   or update a PR instead of pushing directly to `main`.
 - GitHub PRs are merged with squash using the PR title and description, so write PR metadata as the
   final history entry you want preserved on `main`.
+- PR descriptions should summarize the complete work that will land after the squash merge, not
+  just the last incremental fix on the branch.
+- `jj desc` entries can stay narrower and describe the specific code change in the current working
+  copy. If something matters for long-term history, make sure it is also captured in the code, docs,
+  or PR body.
 - Use `joshka/<name>` bookmarks for review branches so the jj and GitHub views stay aligned.
 - Keep changes atomic. If a process note or small cleanup does not belong in the current product
   change, put it in a separate change from `main`.
