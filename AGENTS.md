@@ -10,6 +10,25 @@
   own small change and PR without first opening a GitHub issue.
 - GitHub issues synced into Linear may still need manual assignment to the `Rooted` project.
 
+## Linear Workflow
+
+- Before starting work that depends on the current remote state, run `jj git fetch --no-pager
+  --remote origin`.
+- Start a Linear task in a fresh `jj` change from `main` unless it is clearly a direct follow-up to
+  an open PR branch.
+- Keep one atomic task per PR unless the changes are inseparable.
+- If there is a matching GitHub issue, reference it from the PR body and close it when the PR fully
+  completes that work.
+- If there is no GitHub issue and the work is substantial or likely to need follow-up discussion, it
+  is acceptable to create one.
+- If a task is a small, self-contained follow-up, it can go straight to a dedicated PR without first
+  creating a GitHub issue.
+- Only branch from an open PR when the follow-up is clearly part of that same review thread, such as
+  fixing CI or addressing review feedback. Otherwise, start from `main`.
+- When synced GitHub issues appear in Linear without the `Rooted` project, assign the project
+  manually.
+- Use the verification in the PR body to reflect the actual checks run for that Linear task.
+
 ## Version Control
 
 - Use `jj` for local history shaping and `gh` for GitHub publishing tasks.
