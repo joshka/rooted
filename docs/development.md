@@ -48,6 +48,10 @@ npm run capture:screenshots
 curated fixture from the rooted repository itself so the published README images match the project
 without depending on local build artifacts or tool caches.
 
+When you need a treemap of the rooted repository rather than the synthetic `alpha` and `beta`
+fixture directories, use `cd frontend && npm run capture:screenshots` and inspect
+`.artifacts/playwright/screenshots/treemap.png`.
+
 1. Start the backend:
 
 ```bash

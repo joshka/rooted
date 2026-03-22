@@ -4,9 +4,10 @@ import { nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import FreshnessBadge from '../components/FreshnessBadge.vue';
-import type { TreemapResponse } from '../composables/api';
+import type { Freshness, TreemapResponse } from '../composables/api';
 import { getTreemap } from '../composables/api';
-import { formatBytes } from '../composables/format';
+import { formatBytes, freshnessLabel } from '../composables/format';
+import { buildTreemapDatum } from './treemapStyle';
 
 const route = useRoute();
 const router = useRouter();
@@ -46,8 +47,8 @@ function renderChart() {
 
   chart.setOption({
     tooltip: {
-      formatter: (params: { data: { path: string; value: number; freshness: string } }) =>
-        `${params.data.path}<br/>${formatBytes(params.data.value)}<br/>${params.data.freshness}`,
+      formatter: (params: { data: { path: string; value: number; freshness: Freshness } }) =>
+        `${params.data.path}<br/>${formatBytes(params.data.value)}<br/>${freshnessLabel(params.data.freshness)}`,
     },
     series: [
       {
@@ -55,25 +56,14 @@ function renderChart() {
         roam: false,
         nodeClick: false,
         breadcrumb: { show: false },
-        data: payload.value.children.map((child) => ({
-          name: child.name,
-          path: child.path,
-          freshness: child.freshness,
-          value: child.size_bytes,
-          itemStyle: {
-            color:
-              child.freshness === 'fresh'
-                ? '#1e6f5c'
-                : child.freshness === 'scanning'
-                  ? '#c78c14'
-                  : child.freshness === 'stale'
-                    ? '#58626b'
-                    : '#8b8f94',
-          },
-        })),
+        data: payload.value.children.map((child, index) => buildTreemapDatum(child, index)),
+        itemStyle: {
+          gapWidth: 3,
+        },
         label: {
           show: true,
           formatter: '{b}',
+          color: '#182026',
         },
       },
     ],
@@ -97,6 +87,24 @@ watch(() => route.fullPath, loadTreemap);
     <p v-else-if="!payload" class="subtle">Loading treemap…</p>
     <div v-else>
       <p class="subtle">Click a block to drill into that subpath.</p>
+      <div class="treemap-legend subtle" aria-label="Treemap freshness legend">
+        <span class="treemap-legend-item">
+          <span class="treemap-legend-swatch" data-freshness="fresh"></span>
+          Fresh
+        </span>
+        <span class="treemap-legend-item">
+          <span class="treemap-legend-swatch" data-freshness="scanning"></span>
+          Scanning
+        </span>
+        <span class="treemap-legend-item">
+          <span class="treemap-legend-swatch" data-freshness="stale"></span>
+          Stale
+        </span>
+        <span class="treemap-legend-item">
+          <span class="treemap-legend-swatch" data-freshness="unknown"></span>
+          Unknown
+        </span>
+      </div>
       <div ref="chartElement" class="treemap-panel"></div>
     </div>
   </section>
