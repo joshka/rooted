@@ -7,6 +7,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: taiki-e/install-action@just
@@ -23,6 +24,7 @@ jobs:
       - name: Frontend test
         run: just frontend-test
       - name: Playwright browser install
+        timeout-minutes: 5
         run: just frontend-playwright-install
       - name: Frontend e2e
         run: just frontend-e2e
