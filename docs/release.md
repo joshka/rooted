@@ -7,7 +7,7 @@
 1. Run `just frontend-test`.
 1. Run `just frontend-build`.
 1. Build the Docker image.
-1. Update [`CHANGELOG.md`](/Users/joshka/local/rooted/CHANGELOG.md).
+1. Update [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Release Steps
 

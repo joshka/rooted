@@ -21,7 +21,7 @@ itself as the source material for a curated scan fixture so the README images re
 rooted project tree without depending on local build artifacts or generated directories.
 
 If you want a treemap of this repository specifically, run `cd frontend && npm run capture:screenshots`
-and use the generated [`treemap.png`](/Users/joshka/local/rooted/.artifacts/playwright/screenshots/treemap.png).
+and use the generated `treemap.png`.
 Plain `npm run test:e2e` uses the deterministic `alpha` and `beta` fixture directories instead, so
 those names appearing in the UI means the repo-backed screenshot flow was not the one being used.
 
@@ -108,7 +108,7 @@ Key environment variables:
 - `ROOTED_STATIC_DIR`: built frontend asset directory
 - `ROOTED_SCAN_INTERVAL_SECONDS`: optional fixed-interval scheduled scans
 
-See [`docs/deployment.md`](/Users/joshka/local/rooted/docs/deployment.md) for deployment details.
+See [`docs/deployment.md`](docs/deployment.md) for deployment details.
 
 ## Reverse Proxy and Auth Guidance
 
@@ -129,13 +129,13 @@ consume forwarded identity headers by default.
 
 ## Documentation
 
-- [Product](/Users/joshka/local/rooted/docs/product.md)
-- [Architecture](/Users/joshka/local/rooted/docs/architecture.md)
-- [API](/Users/joshka/local/rooted/docs/api.md)
-- [Development](/Users/joshka/local/rooted/docs/development.md)
-- [Deployment](/Users/joshka/local/rooted/docs/deployment.md)
-- [Release](/Users/joshka/local/rooted/docs/release.md)
-- [Engineering Guidelines](/Users/joshka/local/rooted/docs/engineering-guidelines.md)
+- [Product](docs/product.md)
+- [Architecture](docs/architecture.md)
+- [API](docs/api.md)
+- [Development](docs/development.md)
+- [Deployment](docs/deployment.md)
+- [Release](docs/release.md)
+- [Engineering Guidelines](docs/engineering-guidelines.md)
 
 ## Roadmap
 

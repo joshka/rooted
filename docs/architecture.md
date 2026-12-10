@@ -13,15 +13,15 @@ rooted uses a deliberately boring architecture:
 
 The backend is organized around a few concrete concepts:
 
-- [`backend/src/config.rs`](/Users/joshka/local/rooted/backend/src/config.rs): environment-driven
+- [`backend/src/config.rs`](../backend/src/config.rs): environment-driven
   runtime configuration
-- [`backend/src/db.rs`](/Users/joshka/local/rooted/backend/src/db.rs): schema, persistence, and
+- [`backend/src/db.rs`](../backend/src/db.rs): schema, persistence, and
   query-time merge logic
-- [`backend/src/scanner.rs`](/Users/joshka/local/rooted/backend/src/scanner.rs): recursive
+- [`backend/src/scanner.rs`](../backend/src/scanner.rs): recursive
   filesystem walk and incremental subtree persistence
-- [`backend/src/api.rs`](/Users/joshka/local/rooted/backend/src/api.rs): Axum handlers and JSON
+- [`backend/src/api.rs`](../backend/src/api.rs): Axum handlers and JSON
   request parsing
-- [`backend/src/app.rs`](/Users/joshka/local/rooted/backend/src/app.rs): router construction and
+- [`backend/src/app.rs`](../backend/src/app.rs): router construction and
   scheduler bootstrap
 
 ## Data Model

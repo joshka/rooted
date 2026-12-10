@@ -15,7 +15,7 @@ Recommended mounts:
 
 ## Docker Compose Example
 
-See [`docker-compose.yml`](/Users/joshka/local/rooted/docker-compose.yml).
+See [`docker-compose.yml`](../docker-compose.yml).
 
 ## Reverse Proxy and External Auth
 
