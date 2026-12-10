@@ -42,5 +42,5 @@ changes can stay consistent with the original maintainability goals.
 - In both languages, prefer concept-shaped modules over taxonomy-by-folder for its own sake.
 
 See the ADR in
-[`docs/adrs/0001-concept-shaped-code.md`](/Users/joshka/local/rooted/docs/adrs/0001-concept-shaped-code.md)
+[`docs/adrs/0001-concept-shaped-code.md`](adrs/0001-concept-shaped-code.md)
 for the preserved rationale.

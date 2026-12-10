@@ -88,5 +88,5 @@ The MVP was built in these phases:
 ## Engineering Guidelines
 
 The design guidance from the implementation brief is captured in
-[`docs/engineering-guidelines.md`](/Users/joshka/local/rooted/docs/engineering-guidelines.md) and
-the ADR in [`docs/adrs/0001-concept-shaped-code.md`](/Users/joshka/local/rooted/docs/adrs/0001-concept-shaped-code.md).
+[`docs/engineering-guidelines.md`](engineering-guidelines.md) and
+the ADR in [`docs/adrs/0001-concept-shaped-code.md`](adrs/0001-concept-shaped-code.md).
