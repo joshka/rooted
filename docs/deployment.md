@@ -36,6 +36,37 @@ Do not expose the app directly to the internet without protection.
 - `ROOTED_BIND_ADDR`
 - `ROOTED_STATIC_DIR`
 - `ROOTED_SCAN_INTERVAL_SECONDS`
+- `ROOTED_CROSS_FILESYSTEMS`
+- `ROOTED_SCAN_EXCLUDE`
+
+## What a Scan Covers
+
+A scan stays on the filesystem that its root is on. If `/home` is a separate disk, scanning `/` shows
+it as an empty folder. To include other disks, either:
+
+- add each one to `ROOTED_SCAN_ROOTS`, such as `/scan,/scan/home`, to see them separately, or
+- set `ROOTED_CROSS_FILESYSTEMS=true` to count them all under one root. This includes network shares.
+
+Btrfs subvolumes on the same disk are always included. ZFS datasets are separate filesystems.
+
+These are never entered, with either setting:
+
+- virtual filesystems such as `/proc`, `/sys`, `/dev` and `tmpfs`, wherever they are mounted
+- `overlay` and `squashfs` mounts, whose contents are already counted where they are stored
+- mergerfs and Unraid `shfs` pools, whose disks are mounted separately
+- mounted Btrfs snapshots, and second mounts of data the scan already covers
+
+Nothing below one of these is reached either. A USB disk at `/run/media/ann/disk` is inside the
+`tmpfs` at `/run`, for example. To scan such a disk or a pool, add it to `ROOTED_SCAN_ROOTS`.
+
+`ROOTED_SCAN_EXCLUDE` is a comma-separated list of patterns to leave out:
+
+- A pattern without a slash matches a name anywhere, such as `node_modules` or `*.iso`.
+- A pattern with a slash matches the path from the scan root, such as `/var/cache` or
+  `home/*/.cache`. Use `**` to match any number of folders.
+
+It defaults to the usual snapshot folders, `.snapshot,.snapshots,#snapshot,.zfs`. Setting it replaces
+that list, so repeat those names if you still want them left out.
 
 ## Notes for Networked Devices
 

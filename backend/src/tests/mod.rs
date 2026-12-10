@@ -1,6 +1,7 @@
 //! Test modules for the backend.
 
 mod api;
+mod config;
 mod diff;
 mod progress;
 mod scan_merge;

@@ -1,211 +1,288 @@
-//! Filesystem scanner that persists completed subtrees incrementally.
+//! Runs a scan: walks a root, adds up the results, and saves them.
 //!
-//! The scanner is intentionally simple:
-//! - walk one configured root recursively,
-//! - persist file rows immediately,
-//! - persist a directory row when that subtree is complete,
-//! - update progress counters as traversal advances,
-//! - record non-fatal issues instead of aborting the entire scan for one unreadable path.
+//! The work is split by concept:
+//! - [`walk`] reads the disk in parallel and reports what it finds,
+//! - [`tree`] adds that up in memory,
+//! - [`mounts`] and [`exclusions`] decide what is left out,
+//! - this module saves the results and the live progress.
 //!
-//! This shape supports the product requirement for partial results during a rescan. Completed
-//! subtrees appear as fresh rows in the current scan, while query-time merge logic falls back to the
-//! previous completed scan for paths that have not been revisited yet.
+//! Partial results stay visible during a rescan. Once everything inside a direct child of the root
+//! has been found, that branch is saved, and query-time merge logic prefers it over the previous
+//! completed scan. The root's own row is saved last.
 
-// The parallel scanner, which is not used by `run_scan` yet.
-#[cfg_attr(not(test), expect(dead_code))]
 pub mod exclusions;
-#[cfg_attr(not(test), expect(dead_code))]
 pub mod mounts;
-#[cfg_attr(not(test), expect(dead_code))]
 pub mod tree;
-#[cfg_attr(not(test), expect(dead_code))]
 pub mod walk;
 
-use std::fs;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, Instant};
 
-use anyhow::{Context, anyhow};
 use chrono::{DateTime, Utc};
-use tracing::{error, warn};
+use tracing::{error, info, warn};
 
+use self::exclusions::Exclusions;
+use self::mounts::{SkippedMounts, read_mounts};
+use self::tree::{Counted, NodeId, NodeKind, ScanTree};
+use self::walk::{FoundKind, WalkEvent, WalkRules, walk};
 use crate::db::Repository;
 use crate::domain::{Entry, EntryType, ScanProgress};
+
+/// How often live counters and newly found issues are saved.
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+
+/// How often finished branches are saved while the walk is still going.
+const SAVE_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Entries saved per transaction. The UI waits for at most one of these.
+const SAVE_BATCH: usize = 5_000;
+
+/// What a scan covers, from the configuration.
+#[derive(Clone, Debug)]
+pub struct ScanRules {
+    /// Files and folders to leave out.
+    pub exclusions: Exclusions,
+    /// Also scan other disks and network shares mounted below the root.
+    pub cross_filesystems: bool,
+}
 
 /// Run one scan to completion on a blocking thread.
 pub fn run_scan(
     repository: Arc<Repository>,
     scan_id: i64,
     root_path: PathBuf,
+    rules: ScanRules,
 ) -> anyhow::Result<()> {
-    let mut walker = Walker::new(repository, scan_id, root_path.clone());
-    match walker.scan_path(&root_path, true) {
-        Ok(_) => {
-            walker.repository.complete_scan(scan_id)?;
-            Ok(())
-        }
+    match scan_and_save(&repository, scan_id, &root_path, rules) {
+        Ok(()) => repository.complete_scan(scan_id),
         Err(error) => {
-            walker.repository.fail_scan(scan_id, &error.to_string())?;
+            repository.fail_scan(scan_id, &format!("{error:#}"))?;
             Err(error)
         }
     }
 }
 
-/// Mutable scanner state carried through a single recursive walk.
-struct Walker {
-    repository: Arc<Repository>,
+/// Walk the root, saving progress and finished branches on the way and everything else at the end.
+fn scan_and_save(
+    repository: &Repository,
     scan_id: i64,
-    files_processed: u64,
-    dirs_processed: u64,
-    bytes_observed: u64,
+    root: &Path,
+    rules: ScanRules,
+) -> anyhow::Result<()> {
+    let started = Instant::now();
+    let events = walk(
+        root,
+        WalkRules {
+            mounts: SkippedMounts::choose(&read_mounts()?, root, rules.cross_filesystems),
+            exclusions: rules.exclusions,
+        },
+    )?;
+    let mut tree = ScanTree::default();
+    let mut results = Results::new(repository, scan_id, root);
+    let mut progress = Progress::new(repository, scan_id, root);
+
+    for event in events {
+        match event? {
+            WalkEvent::Found(entry) => {
+                let kind = entry.kind;
+                let id = tree.add(entry)?;
+                progress.found(id, kind);
+            }
+            WalkEvent::Unreadable { path, message } => {
+                warn!("skipping {}: {message}", path.display());
+                progress.issues.push((lossy(&path), message));
+            }
+            WalkEvent::BranchFinished(directory) => {
+                results.finished.insert(tree.directory(directory)?);
+            }
+        }
+        if progress.saved_at.elapsed() >= PROGRESS_INTERVAL {
+            progress.save(&tree)?;
+        }
+        if !results.finished.is_empty() && results.saved_at.elapsed() >= SAVE_INTERVAL {
+            results.save_finished(&tree)?;
+        }
+    }
+
+    let walked = started.elapsed();
+    progress.save(&tree)?;
+    results.save_all(&tree)?;
+    info!(
+        "scanned {} entries in {walked:.2?}, finished in {:.2?}",
+        tree.nodes().len(),
+        started.elapsed()
+    );
+    Ok(())
 }
 
-impl Walker {
-    /// Create a new scanner for one scan record.
-    fn new(repository: Arc<Repository>, scan_id: i64, root_path: PathBuf) -> Self {
-        let _ = root_path;
+/// Live counters and issues that have not been saved yet.
+struct Progress<'a> {
+    repository: &'a Repository,
+    scan_id: i64,
+    root: &'a Path,
+    files: u64,
+    directories: u64,
+    current_directory: NodeId,
+    issues: Vec<(String, String)>,
+    saved_at: Instant,
+}
+
+impl<'a> Progress<'a> {
+    fn new(repository: &'a Repository, scan_id: i64, root: &'a Path) -> Self {
         Self {
             repository,
             scan_id,
-            files_processed: 0,
-            dirs_processed: 0,
-            bytes_observed: 0,
+            root,
+            files: 0,
+            directories: 0,
+            current_directory: 0,
+            issues: Vec::new(),
+            saved_at: Instant::now(),
         }
     }
 
-    /// Recursively scan a path and return the aggregate entry for it.
-    fn scan_path(&mut self, path: &Path, is_root: bool) -> anyhow::Result<Entry> {
-        self.update_progress(Some(path))?;
-        let metadata = fs::symlink_metadata(path)
-            .with_context(|| format!("read metadata for {}", path.display()))?;
-        let modified_at = system_time_to_utc(metadata.modified().ok());
-
-        if metadata.file_type().is_symlink() {
-            let entry = Entry {
-                scan_id: self.scan_id,
-                path: path.to_string_lossy().to_string(),
-                parent_path: path
-                    .parent()
-                    .map(|parent| parent.to_string_lossy().to_string()),
-                name: file_name_for_path(path, is_root),
-                entry_type: EntryType::Symlink,
-                size_bytes: 0,
-                file_count: 0,
-                child_count: 0,
-                modified_at,
-            };
-            self.repository.upsert_entry(&entry)?;
-            return Ok(entry);
-        }
-
-        if metadata.is_file() {
-            self.files_processed += 1;
-            self.bytes_observed += metadata.len();
-            let entry = Entry {
-                scan_id: self.scan_id,
-                path: path.to_string_lossy().to_string(),
-                parent_path: path
-                    .parent()
-                    .map(|parent| parent.to_string_lossy().to_string()),
-                name: file_name_for_path(path, is_root),
-                entry_type: EntryType::File,
-                size_bytes: metadata.len(),
-                file_count: 1,
-                child_count: 0,
-                modified_at,
-            };
-            self.repository.upsert_entry(&entry)?;
-            self.update_progress(path.parent())?;
-            return Ok(entry);
-        }
-
-        if !metadata.is_dir() {
-            return Err(anyhow!("unsupported filesystem entry {}", path.display()));
-        }
-
-        self.dirs_processed += 1;
-
-        let mut child_entries = Vec::new();
-        let mut children = fs::read_dir(path)
-            .with_context(|| format!("read directory {}", path.display()))?
-            .collect::<Result<Vec<_>, _>>()
-            .with_context(|| format!("iterate directory {}", path.display()))?;
-        children.sort_by_key(|entry| entry.file_name());
-
-        for child in children {
-            let child_path = child.path();
-            match self.scan_path(&child_path, false) {
-                Ok(entry) => child_entries.push(entry),
-                Err(error) => {
-                    warn!("skipping path {}: {}", child_path.display(), error);
-                    self.repository.add_issue(
-                        self.scan_id,
-                        &child_path.to_string_lossy(),
-                        &error.to_string(),
-                    )?;
-                }
+    fn found(&mut self, id: NodeId, kind: FoundKind) {
+        match kind {
+            FoundKind::Directory(_) => {
+                self.directories += 1;
+                self.current_directory = id;
             }
+            FoundKind::File { .. } => self.files += 1,
+            FoundKind::Symlink | FoundKind::Other => {}
         }
-
-        let entry_type = if is_root {
-            EntryType::Root
-        } else {
-            EntryType::Directory
-        };
-        let entry = Entry {
-            scan_id: self.scan_id,
-            path: path.to_string_lossy().to_string(),
-            parent_path: path
-                .parent()
-                .map(|parent| parent.to_string_lossy().to_string()),
-            name: file_name_for_path(path, is_root),
-            entry_type,
-            size_bytes: child_entries.iter().map(|entry| entry.size_bytes).sum(),
-            file_count: child_entries.iter().map(|entry| entry.file_count).sum(),
-            child_count: child_entries.len() as u64,
-            modified_at,
-        };
-        self.repository.upsert_entry(&entry)?;
-        self.update_progress(Some(path))?;
-        Ok(entry)
     }
 
-    /// Persist the latest counters and focus path.
-    fn update_progress(&self, current_path: Option<&Path>) -> anyhow::Result<()> {
+    fn save(&mut self, tree: &ScanTree) -> anyhow::Result<()> {
+        self.repository.add_issues(self.scan_id, &self.issues)?;
+        self.issues.clear();
         self.repository.update_progress(&ScanProgress {
             scan_id: self.scan_id,
-            current_path: current_path.map(|path| path.to_string_lossy().to_string()),
-            files_processed: self.files_processed,
-            dirs_processed: self.dirs_processed,
-            bytes_observed: self.bytes_observed,
+            current_path: Some(path_of(tree, self.root, self.current_directory)),
+            files_processed: self.files,
+            dirs_processed: self.directories,
+            bytes_observed: tree.nodes()[0].counted.allocated_bytes,
             updated_at: Utc::now(),
-        })
+        })?;
+        self.saved_at = Instant::now();
+        Ok(())
     }
 }
 
-fn file_name_for_path(path: &Path, is_root: bool) -> String {
-    if is_root {
-        path.file_name()
-            .map(|value| value.to_string_lossy().to_string())
-            .unwrap_or_else(|| path.to_string_lossy().to_string())
-    } else {
-        path.file_name()
-            .expect("non-root paths have a file name")
-            .to_string_lossy()
-            .to_string()
+/// Keeps the saved entries in step with the tree.
+pub struct Results<'a> {
+    repository: &'a Repository,
+    scan_id: i64,
+    root: &'a Path,
+    /// Branches that have finished since the last save.
+    pub finished: HashSet<NodeId>,
+    /// The figures last saved for each node.
+    ///
+    /// A saved figure can still change: finding another hard link in a later branch may move a
+    /// file's size there.
+    saved: Vec<Option<(Counted, u64)>>,
+    saved_at: Instant,
+}
+
+impl<'a> Results<'a> {
+    pub fn new(repository: &'a Repository, scan_id: i64, root: &'a Path) -> Self {
+        Self {
+            repository,
+            scan_id,
+            root,
+            finished: HashSet::new(),
+            saved: Vec::new(),
+            saved_at: Instant::now(),
+        }
+    }
+
+    /// Save the branches that have finished, leaving out the root and anything still being walked.
+    pub fn save_finished(&mut self, tree: &ScanTree) -> anyhow::Result<()> {
+        // Parents come before children, so one pass can pass the answer down.
+        let mut ready = vec![false; tree.nodes().len()];
+        for (id, node) in tree.nodes().iter().enumerate() {
+            ready[id] = self.finished.contains(&id) || node.parent.is_some_and(|id| ready[id]);
+        }
+        self.save(tree, |id| ready[id])?;
+        self.finished.clear();
+        self.saved_at = Instant::now();
+        Ok(())
+    }
+
+    /// Save everything that is new or has changed, with the root last.
+    pub fn save_all(&mut self, tree: &ScanTree) -> anyhow::Result<()> {
+        self.save(tree, |id| id != 0)?;
+        self.save(tree, |id| id == 0)
+    }
+
+    fn save(&mut self, tree: &ScanTree, include: impl Fn(NodeId) -> bool) -> anyhow::Result<()> {
+        self.saved.resize(tree.nodes().len(), None);
+        let mut batch = Vec::new();
+        for (id, node) in tree.nodes().iter().enumerate() {
+            let figures = Some((node.counted, node.child_count));
+            if !include(id) || self.saved[id] == figures {
+                continue;
+            }
+            self.saved[id] = figures;
+            batch.push(self.entry(tree, id));
+            if batch.len() == SAVE_BATCH {
+                self.repository.save_entries(&batch)?;
+                batch.clear();
+            }
+        }
+        self.repository.save_entries(&batch)
+    }
+
+    fn entry(&self, tree: &ScanTree, id: NodeId) -> Entry {
+        let node = &tree.nodes()[id];
+        let path = path_of(tree, self.root, id);
+        Entry {
+            scan_id: self.scan_id,
+            parent_path: Path::new(&path).parent().map(lossy),
+            path,
+            name: node.name.to_string(),
+            entry_type: match node.kind {
+                NodeKind::Directory if node.parent.is_none() => EntryType::Root,
+                NodeKind::Directory => EntryType::Directory,
+                NodeKind::File => EntryType::File,
+                NodeKind::Symlink => EntryType::Symlink,
+                NodeKind::Other => EntryType::Other,
+            },
+            size_bytes: node.counted.allocated_bytes,
+            apparent_size_bytes: node.counted.apparent_bytes,
+            file_count: node.counted.files,
+            child_count: node.child_count,
+            modified_at: node.modified_at.map(DateTime::<Utc>::from),
+        }
     }
 }
 
-fn system_time_to_utc(value: Option<SystemTime>) -> Option<DateTime<Utc>> {
-    value.map(DateTime::<Utc>::from)
+fn path_of(tree: &ScanTree, root: &Path, id: NodeId) -> String {
+    let mut path = lossy(root);
+    for name in tree.names(id) {
+        if !path.ends_with('/') {
+            path.push('/');
+        }
+        path.push_str(name);
+    }
+    path
+}
+
+fn lossy(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
 }
 
 /// Spawn a scan on Tokio's blocking pool and log the terminal error.
-pub async fn spawn_scan(repository: Arc<Repository>, scan_id: i64, root_path: PathBuf) {
+pub async fn spawn_scan(
+    repository: Arc<Repository>,
+    scan_id: i64,
+    root_path: PathBuf,
+    rules: ScanRules,
+) {
     let display_path = root_path.display().to_string();
     let join_result =
-        tokio::task::spawn_blocking(move || run_scan(repository, scan_id, root_path)).await;
+        tokio::task::spawn_blocking(move || run_scan(repository, scan_id, root_path, rules)).await;
     match join_result {
         Ok(Ok(())) => {}
         Ok(Err(error)) => error!("scan {scan_id} for {display_path} failed: {error:#}"),

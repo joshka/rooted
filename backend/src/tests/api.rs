@@ -7,7 +7,7 @@ use tempfile::tempdir;
 use tower::ServiceExt;
 
 use crate::app::{AppState, build_router};
-use crate::config::Config;
+use crate::config::{Config, parse_scan_rules};
 use crate::db::Repository;
 use crate::scanner::run_scan;
 
@@ -25,12 +25,14 @@ async fn overview_endpoint_returns_json() {
         bind_addr: "127.0.0.1:0".into(),
         static_dir: None,
         scan_interval_seconds: None,
+        scan_rules: parse_scan_rules(None, None).unwrap(),
     };
     let state = Arc::new(AppState::new(config, Arc::clone(&repository)));
     let scan = repository
         .start_scan(scan_root.to_string_lossy().as_ref(), None)
         .unwrap();
-    run_scan(Arc::clone(&repository), scan.id, scan_root.clone()).unwrap();
+    let rules = parse_scan_rules(None, None).unwrap();
+    run_scan(Arc::clone(&repository), scan.id, scan_root.clone(), rules).unwrap();
 
     let app = build_router(state).unwrap();
     let response = app

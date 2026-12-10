@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import FreshnessBadge from '../components/FreshnessBadge.vue';
@@ -33,6 +33,31 @@ async function loadAll() {
   } finally {
     loading.value = false;
   }
+  refreshWhileScanning();
+}
+
+const refreshIntervalMs = 1000;
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+let unmounted = false;
+
+/** Keep the figures up to date until the scan on screen ends. */
+function refreshWhileScanning() {
+  clearTimeout(refreshTimer);
+  if (unmounted || overview.value?.effective_scan.current_scan?.status !== 'running') {
+    return;
+  }
+  refreshTimer = setTimeout(async () => {
+    const root = selectedRoot.value;
+    try {
+      const latest = await getOverview(root);
+      if (root === selectedRoot.value) {
+        overview.value = latest;
+      }
+    } catch {
+      // Keep showing the last figures. The next refresh may succeed.
+    }
+    refreshWhileScanning();
+  }, refreshIntervalMs);
 }
 
 async function triggerScan() {
@@ -41,6 +66,10 @@ async function triggerScan() {
 }
 
 onMounted(loadAll);
+onUnmounted(() => {
+  unmounted = true;
+  clearTimeout(refreshTimer);
+});
 </script>
 
 <template>

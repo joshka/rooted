@@ -9,56 +9,60 @@ fn merged_children_prefers_current_entries_and_marks_stale_fallbacks() {
     let repo = Repository::open(&temp.path().join("rooted.db")).unwrap();
 
     let first = repo.start_scan("/scan", Some("first".into())).unwrap();
-    repo.upsert_entry(&Entry {
+    repo.save_entries(&[Entry {
         scan_id: first.id,
         path: "/scan".into(),
         parent_path: Some("/".into()),
         name: "scan".into(),
         entry_type: EntryType::Root,
         size_bytes: 30,
+        apparent_size_bytes: 30,
         file_count: 2,
         child_count: 2,
         modified_at: None,
-    })
+    }])
     .unwrap();
-    repo.upsert_entry(&Entry {
+    repo.save_entries(&[Entry {
         scan_id: first.id,
         path: "/scan/a".into(),
         parent_path: Some("/scan".into()),
         name: "a".into(),
         entry_type: EntryType::Directory,
         size_bytes: 10,
+        apparent_size_bytes: 10,
         file_count: 1,
         child_count: 1,
         modified_at: None,
-    })
+    }])
     .unwrap();
-    repo.upsert_entry(&Entry {
+    repo.save_entries(&[Entry {
         scan_id: first.id,
         path: "/scan/b".into(),
         parent_path: Some("/scan".into()),
         name: "b".into(),
         entry_type: EntryType::Directory,
         size_bytes: 20,
+        apparent_size_bytes: 20,
         file_count: 1,
         child_count: 1,
         modified_at: None,
-    })
+    }])
     .unwrap();
     repo.complete_scan(first.id).unwrap();
 
     let second = repo.start_scan("/scan", Some("second".into())).unwrap();
-    repo.upsert_entry(&Entry {
+    repo.save_entries(&[Entry {
         scan_id: second.id,
         path: "/scan/a".into(),
         parent_path: Some("/scan".into()),
         name: "a".into(),
         entry_type: EntryType::Directory,
         size_bytes: 15,
+        apparent_size_bytes: 15,
         file_count: 1,
         child_count: 1,
         modified_at: None,
-    })
+    }])
     .unwrap();
     repo.update_progress(&ScanProgress {
         scan_id: second.id,

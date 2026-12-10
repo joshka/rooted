@@ -9,6 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
+#[cfg(any(not(target_os = "macos"), test))]
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
@@ -16,8 +17,9 @@ use anyhow::Context;
 
 /// Filesystem types that hold no disk data of their own.
 ///
-/// This covers kernel interfaces, memory-backed filesystems, and views such as `overlay` and
-/// `squashfs` whose contents are already counted where they are stored.
+/// This covers kernel interfaces, memory-backed filesystems, and views whose contents are already
+/// counted where they are stored: `overlay`, `squashfs`, and the pools that mergerfs and Unraid
+/// (`shfs`) build from several disks.
 const NOT_ON_DISK: &[&str] = &[
     "autofs",
     "binfmt_misc",
@@ -32,7 +34,9 @@ const NOT_ON_DISK: &[&str] = &[
     "efivarfs",
     "fuse.gvfsd-fuse",
     "fuse.lxcfs",
+    "fuse.mergerfs",
     "fuse.portal",
+    "fuse.shfs",
     "fusectl",
     "hugetlbfs",
     "mqueue",
@@ -87,10 +91,12 @@ pub fn read_mounts() -> anyhow::Result<Vec<Mount>> {
 }
 
 /// Parse the Linux `/proc/self/mountinfo` format, ignoring malformed lines.
+#[cfg(any(not(target_os = "macos"), test))]
 pub fn parse_mountinfo(table: &str) -> Vec<Mount> {
     table.lines().filter_map(parse_mountinfo_line).collect()
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
 fn parse_mountinfo_line(line: &str) -> Option<Mount> {
     // A variable number of optional fields ends at a lone `-`.
     let (left, right) = line.split_once(" - ")?;
@@ -116,6 +122,7 @@ fn parse_mountinfo_line(line: &str) -> Option<Mount> {
 }
 
 /// Decode the octal escapes the kernel uses for spaces, tabs, newlines and backslashes.
+#[cfg(any(not(target_os = "macos"), test))]
 fn unescape(field: &str) -> OsString {
     let mut rest = field.as_bytes();
     let mut decoded = Vec::with_capacity(rest.len());

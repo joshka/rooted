@@ -59,9 +59,11 @@ those names appearing in the UI means the repo-backed screenshot flow was not th
 - Visualization: Apache ECharts treemap
 - Deployment: one Docker container, one writable volume for data, one read-only mounted scan root
 
-The backend persists completed subtrees as they finish scanning. While a rescan is running, query
-endpoints merge fresh rows from the new scan with stale rows from the previous completed scan. That
-is how the UI can show partial results without pretending to be a continuous filesystem watcher.
+The backend walks the disk in parallel and measures allocated space, counting hard links once. It
+saves each folder directly below the root as soon as it has been scanned. While a rescan is running,
+query endpoints merge fresh rows from the new scan with stale rows from the previous completed scan.
+That is how the UI can show partial results without pretending to be a continuous filesystem
+watcher.
 
 ## Local Development
 
@@ -107,6 +109,10 @@ Key environment variables:
 - `ROOTED_BIND_ADDR`: HTTP bind address
 - `ROOTED_STATIC_DIR`: built frontend asset directory
 - `ROOTED_SCAN_INTERVAL_SECONDS`: optional fixed-interval scheduled scans
+- `ROOTED_CROSS_FILESYSTEMS`: set to `true` to also scan other disks and network shares mounted below
+  a root
+- `ROOTED_SCAN_EXCLUDE`: comma-separated names or patterns to leave out, by default the usual snapshot
+  folders
 
 See [`docs/deployment.md`](docs/deployment.md) for deployment details.
 
@@ -123,7 +129,8 @@ consume forwarded identity headers by default.
 ## MVP Caveats
 
 - The scanner runs in-process and does not support cancellation yet.
-- Partial results are surfaced at subtree granularity, not event-by-event file watching.
+- Partial results appear one top-level folder at a time, not file by file.
+- A scan stays on its root's filesystem unless `ROOTED_CROSS_FILESYSTEMS` is set.
 - Non-fatal scan errors are recorded and shown, but there is no separate remediation workflow.
 - The UI is desktop-first and intentionally utilitarian.
 

@@ -48,6 +48,8 @@ pub enum EntryType {
     Directory,
     File,
     Symlink,
+    /// A socket, pipe or device.
+    Other,
 }
 
 impl EntryType {
@@ -58,6 +60,7 @@ impl EntryType {
             Self::Directory => "directory",
             Self::File => "file",
             Self::Symlink => "symlink",
+            Self::Other => "other",
         }
     }
 
@@ -68,6 +71,7 @@ impl EntryType {
             "directory" => Self::Directory,
             "file" => Self::File,
             "symlink" => Self::Symlink,
+            "other" => Self::Other,
             _ => Self::File,
         }
     }
@@ -104,7 +108,10 @@ pub struct Entry {
     pub parent_path: Option<String>,
     pub name: String,
     pub entry_type: EntryType,
+    /// Disk space allocated to this entry and everything inside it.
     pub size_bytes: u64,
+    /// Length of the contents, which is larger for sparse files and smaller for small ones.
+    pub apparent_size_bytes: u64,
     pub file_count: u64,
     pub child_count: u64,
     pub modified_at: Option<DateTime<Utc>>,
@@ -137,7 +144,10 @@ pub struct PathNode {
     pub path: String,
     pub name: String,
     pub entry_type: EntryType,
+    /// Disk space allocated to this entry and everything inside it.
     pub size_bytes: u64,
+    /// Length of the contents, which is larger for sparse files and smaller for small ones.
+    pub apparent_size_bytes: u64,
     pub file_count: u64,
     pub child_count: u64,
     pub modified_at: Option<DateTime<Utc>>,

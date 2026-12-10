@@ -8,6 +8,9 @@ use std::path::PathBuf;
 
 use anyhow::{Context, anyhow, bail};
 
+use crate::scanner::ScanRules;
+use crate::scanner::exclusions::{DEFAULT_EXCLUSIONS, Exclusions};
+
 /// Immutable runtime configuration shared by the HTTP server and background jobs.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -21,6 +24,8 @@ pub struct Config {
     pub static_dir: Option<PathBuf>,
     /// Optional scan interval. When present, a scheduler launches scans at this cadence.
     pub scan_interval_seconds: Option<u64>,
+    /// What every scan leaves out.
+    pub scan_rules: ScanRules,
 }
 
 impl Config {
@@ -39,6 +44,11 @@ impl Config {
             ),
             _ => None,
         };
+
+        let scan_rules = parse_scan_rules(
+            env::var("ROOTED_SCAN_EXCLUDE").ok().as_deref(),
+            env::var("ROOTED_CROSS_FILESYSTEMS").ok().as_deref(),
+        )?;
 
         let roots = scan_roots
             .split(',')
@@ -66,6 +76,7 @@ impl Config {
             bind_addr,
             static_dir,
             scan_interval_seconds,
+            scan_rules,
         })
     }
 
@@ -99,4 +110,32 @@ impl Config {
             ))
         }
     }
+}
+
+/// Interpret `ROOTED_SCAN_EXCLUDE` and `ROOTED_CROSS_FILESYSTEMS`, where `None` means unset.
+///
+/// Setting exclusions replaces the default ones, so they can be turned off with an empty value.
+pub fn parse_scan_rules(
+    exclude: Option<&str>,
+    cross_filesystems: Option<&str>,
+) -> anyhow::Result<ScanRules> {
+    let exclusions = match exclude {
+        None => Exclusions::new(DEFAULT_EXCLUSIONS),
+        Some(patterns) => Exclusions::new(
+            patterns
+                .split(',')
+                .map(str::trim)
+                .filter(|pattern| !pattern.is_empty()),
+        ),
+    }
+    .context("read ROOTED_SCAN_EXCLUDE")?;
+    let cross_filesystems = match cross_filesystems.map(str::trim) {
+        None | Some("" | "false" | "0") => false,
+        Some("true" | "1") => true,
+        Some(value) => bail!("ROOTED_CROSS_FILESYSTEMS must be true or false, not {value:?}"),
+    };
+    Ok(ScanRules {
+        exclusions,
+        cross_filesystems,
+    })
 }

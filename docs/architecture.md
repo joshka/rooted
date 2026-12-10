@@ -17,18 +17,16 @@ The backend is organized around a few concrete concepts:
   runtime configuration
 - [`backend/src/db.rs`](../backend/src/db.rs): schema, persistence, and
   query-time merge logic
-- [`backend/src/scanner.rs`](../backend/src/scanner.rs): recursive
-  filesystem walk and incremental subtree persistence
-- [`backend/src/scanner/`](../backend/src/scanner/): the parallel scanner that will replace that
-  walk, described [below](#parallel-scanner)
+- [`backend/src/scanner.rs`](../backend/src/scanner.rs): runs a scan and saves its results, using
+  the parts described under [Scanner](#scanner)
 - [`backend/src/api.rs`](../backend/src/api.rs): Axum handlers and JSON
   request parsing
 - [`backend/src/app.rs`](../backend/src/app.rs): router construction and
   scheduler bootstrap
 
-## Parallel Scanner
+## Scanner
 
-This is built and tested but not used by the app yet.
+The parts live in [`backend/src/scanner/`](../backend/src/scanner/):
 
 - `walk.rs` reads the disk with [`dua-core`](https://crates.io/crates/dua-core) and turns it into
   plain events. Nothing else uses `dua-core`, so it can be replaced there. Its version is pinned
@@ -54,7 +52,8 @@ contents are already counted where they are stored.
 Primary tables:
 
 - `scan`: scan lifecycle metadata
-- `entry`: one row per completed file or subtree within a scan
+- `entry`: one row per file or folder within a scan. `size_bytes` is allocated disk space and
+  `apparent_size_bytes` is the length of the contents
 - `scan_progress`: live counters for a running scan
 - `scan_issue`: non-fatal path-level errors captured during scanning
 
@@ -64,14 +63,19 @@ into a binary success-or-failure outcome.
 
 ## Partial Scan Visibility
 
-The scanner writes rows in this order:
+The scanner adds up the whole tree in memory and saves it in this order:
 
-1. files immediately
-1. directory rows after that subtree completes
+1. while the walk is running, each direct child of the root once everything inside it is found
+1. when the walk ends, everything not saved yet
 1. the root row last
 
-That order is important. It means a running scan exposes fresh rows for any subtree that has
-already completed, even while the rest of the filesystem still falls back to the previous scan.
+That order is important. It means a running scan exposes fresh rows for any of those branches that
+has finished, even while the rest of the filesystem still falls back to the previous scan. Deeper
+folders appear with their branch, not one by one. Rows are saved in batches, so the UI can read in
+between.
+
+A saved row can be corrected later in the same scan, when a hard link in another branch turns out to
+be the name its file is counted under.
 
 ## Fresh/Stale Merge Strategy
 
@@ -90,7 +94,7 @@ view while still producing useful partial results.
 
 - SQLite is enough for the MVP and keeps deployment simple, but it is not optimized for many
   concurrent writers or a distributed future.
-- The scanner is synchronous inside a blocking task. That keeps traversal logic easy to follow and
-  leaves room for later optimization if real workloads demand it.
+- The scanner runs in-process and keeps the whole tree in memory until the scan ends. That makes
+  totals simple to get right, at the cost of memory on very large trees.
 - The backend serves static frontend assets in production instead of adding another service, at the
   cost of a slightly larger container image.

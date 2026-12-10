@@ -1,6 +1,6 @@
 export type ScanStatus = 'running' | 'completed' | 'failed' | 'abandoned';
 export type Freshness = 'fresh' | 'stale' | 'scanning' | 'unknown';
-export type EntryType = 'root' | 'directory' | 'file' | 'symlink';
+export type EntryType = 'root' | 'directory' | 'file' | 'symlink' | 'other';
 
 export interface Scan {
   id: number;
@@ -35,6 +35,7 @@ export interface PathNode {
   name: string;
   entry_type: EntryType;
   size_bytes: number;
+  apparent_size_bytes: number;
   file_count: number;
   child_count: number;
   modified_at: string | null;

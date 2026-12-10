@@ -66,13 +66,14 @@ just dev-frontend
 
 ## Scanner Benchmark
 
-Scan a real folder with the parallel scanner, without saving anything:
+Time a scan of a real folder. `benchmark` only walks it, and `benchmark_with_saving` scans it twice
+into a temporary database. The name is a filter, so this runs both:
 
 ```bash
 ROOTED_BENCH_ROOT=/usr cargo test --release -- --ignored --nocapture benchmark
 ```
 
-Set `ROOTED_BENCH_CROSS=1` as well to enter other filesystems. To compare the total with
+Set `ROOTED_BENCH_CROSS=1` as well to enter other filesystems in `benchmark`. To compare the total with
 `du -xs --block-size=1` on Linux, subtract the blocks used by the folders themselves.
 
 ## Incremental Implementation Notes
