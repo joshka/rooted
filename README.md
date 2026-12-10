@@ -139,8 +139,9 @@ consume forwarded identity headers by default.
 
 ## Roadmap
 
-- richer historical trend charts
-- more scan scheduling controls
-- cancellation and retry behavior for long scans
-- better issue surfacing for unreadable paths
-- optional multiple-root UI filtering improvements
+1. **Trustworthy core:** a faster, accurate scanner, compact history, a nested treemap and a published
+   container image.
+1. **Worth choosing:** growth between scans, size over time, schedules and alerts.
+1. **Rounded out:** search, clearer errors, several roots and metrics.
+
+See the [roadmap](docs/roadmap.md) for the full list, with a spec for each item.
