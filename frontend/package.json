@@ -12,7 +12,7 @@
     "capture:screenshots": "ROOTED_E2E_SCAN_ROOT=.. npm run build && ROOTED_E2E_SCAN_ROOT=.. playwright test --grep @screenshots"
   },
   "dependencies": {
-    "echarts": "^5.6.0",
+    "echarts": "^6.1.0",
     "vue": "^3.5.47",
     "vue-router": "^4.5.1"
   },
