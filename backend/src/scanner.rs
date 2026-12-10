@@ -11,6 +11,16 @@
 //! subtrees appear as fresh rows in the current scan, while query-time merge logic falls back to the
 //! previous completed scan for paths that have not been revisited yet.
 
+// The parallel scanner, which is not used by `run_scan` yet.
+#[cfg_attr(not(test), expect(dead_code))]
+pub mod exclusions;
+#[cfg_attr(not(test), expect(dead_code))]
+pub mod mounts;
+#[cfg_attr(not(test), expect(dead_code))]
+pub mod tree;
+#[cfg_attr(not(test), expect(dead_code))]
+pub mod walk;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
