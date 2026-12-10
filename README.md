@@ -144,4 +144,4 @@ consume forwarded identity headers by default.
 1. **Worth choosing:** growth between scans, size over time, schedules and alerts.
 1. **Rounded out:** search, clearer errors, several roots and metrics.
 
-See the [roadmap](docs/roadmap.md) for the full list, with a spec for each item.
+See the [roadmap](https://github.com/joshka/rooted/issues/1) for the full list, with a spec for each item.
