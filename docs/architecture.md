@@ -19,10 +19,35 @@ The backend is organized around a few concrete concepts:
   query-time merge logic
 - [`backend/src/scanner.rs`](../backend/src/scanner.rs): recursive
   filesystem walk and incremental subtree persistence
+- [`backend/src/scanner/`](../backend/src/scanner/): the parallel scanner that will replace that
+  walk, described [below](#parallel-scanner)
 - [`backend/src/api.rs`](../backend/src/api.rs): Axum handlers and JSON
   request parsing
 - [`backend/src/app.rs`](../backend/src/app.rs): router construction and
   scheduler bootstrap
+
+## Parallel Scanner
+
+This is built and tested but not used by the app yet.
+
+- `walk.rs` reads the disk with [`dua-core`](https://crates.io/crates/dua-core) and turns it into
+  plain events. Nothing else uses `dua-core`, so it can be replaced there. Its version is pinned
+  because its API is still changing.
+- `tree.rs` adds those events up in memory. Every folder total is correct after every event.
+- `mounts.rs` reads the mount table to decide which nested mounts to enter.
+- `exclusions.rs` matches the patterns for entries to leave out.
+
+What it counts:
+
+- Allocated disk space, with apparent size (the length of the contents) as a second figure.
+- A file with several hard links once, under whichever of its names sorts first. The walk's order
+  varies, so counting the first one met would make sizes move between folders from scan to scan.
+- Nothing for a folder's own blocks. Totals are lower than `du` by that amount.
+
+By default it stays on the root's filesystem. Btrfs subvolumes on the same disk are part of it, and
+so is a bind mount of data the scan would not otherwise reach. Virtual filesystems such as `/proc`
+are never entered, wherever they are mounted, and neither are `overlay` and `squashfs` mounts, whose
+contents are already counted where they are stored.
 
 ## Data Model
 
