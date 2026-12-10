@@ -78,8 +78,9 @@ impl AppState {
                         Ok(scan) => {
                             info!("starting scheduled scan {} for {}", scan.id, root.display());
                             let repository = Arc::clone(&state.repository);
+                            let rules = state.config.scan_rules.clone();
                             tokio::spawn(async move {
-                                scanner::spawn_scan(repository, scan.id, root).await;
+                                scanner::spawn_scan(repository, scan.id, root, rules).await;
                             });
                         }
                         Err(error) => error!(

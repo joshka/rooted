@@ -86,8 +86,9 @@ pub async fn run_scan(
     let repository = Arc::clone(&state.repository);
     let path = std::path::PathBuf::from(root_path);
     let scan_id = response.scan.id;
+    let rules = state.config.scan_rules.clone();
     tokio::spawn(async move {
-        scanner::spawn_scan(repository, scan_id, path).await;
+        scanner::spawn_scan(repository, scan_id, path, rules).await;
     });
     Ok(Json(serde_json::json!(response)))
 }

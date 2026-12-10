@@ -17,6 +17,7 @@ const HOST_AT_SCAN: &str = "\
 9 3 8:1 /srv/data /scan/mnt/same\\040data rw - ext4 /dev/sda1 rw
 10 3 0:30 / /scan/mnt/nas rw - nfs4 server:/share rw
 11 3 0:31 / /scan/var/lib/docker/overlay2/abc/merged rw - overlay overlay rw
+12 3 0:32 / /scan/mnt/pool rw - fuse.mergerfs a:b rw
 ";
 
 fn skips(mounts: &[Mount], root: &str, cross: bool, path: &str) -> bool {
@@ -54,6 +55,8 @@ fn crossing_filesystems_still_skips_virtual_and_repeated_ones() {
     ] {
         assert!(skips(&mounts, "/scan", true, path), "{path}");
     }
+    assert!(skips(&mounts, "/scan", true, "/scan/mnt/pool"));
+    assert!(!skips(&mounts, "/scan/mnt/pool", true, "/scan/mnt/pool"));
     assert!(!skips(&mounts, "/scan", true, "/scan/home"));
     assert!(!skips(&mounts, "/scan", true, "/scan/mnt/nas"));
 }

@@ -83,36 +83,47 @@ impl Repository {
             .ok_or_else(|| anyhow!("scan {id} was inserted but not readable"))
     }
 
-    /// Persist a completed entry for a file or subtree.
-    pub fn upsert_entry(&self, entry: &Entry) -> anyhow::Result<()> {
-        self.connection()?
-            .execute(
+    /// Save entries in one transaction, replacing any saved earlier in the same scan.
+    pub fn save_entries(&self, entries: &[Entry]) -> anyhow::Result<()> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.connection()?;
+        let transaction = conn.transaction().context("begin saving entries")?;
+        {
+            let mut statement = transaction.prepare_cached(
                 "INSERT INTO entry (
-                    scan_id, path, parent_path, name, entry_type, size_bytes, file_count,
-                    child_count, modified_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                    scan_id, path, parent_path, name, entry_type, size_bytes, apparent_size_bytes,
+                    file_count, child_count, modified_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                  ON CONFLICT(scan_id, path) DO UPDATE SET
                     parent_path = excluded.parent_path,
                     name = excluded.name,
                     entry_type = excluded.entry_type,
                     size_bytes = excluded.size_bytes,
+                    apparent_size_bytes = excluded.apparent_size_bytes,
                     file_count = excluded.file_count,
                     child_count = excluded.child_count,
                     modified_at = excluded.modified_at",
-                params![
-                    entry.scan_id,
-                    entry.path,
-                    entry.parent_path,
-                    entry.name,
-                    entry.entry_type.as_str(),
-                    entry.size_bytes,
-                    entry.file_count,
-                    entry.child_count,
-                    entry.modified_at.map(|value| value.to_rfc3339()),
-                ],
-            )
-            .with_context(|| format!("upsert entry {}", entry.path))?;
-        Ok(())
+            )?;
+            for entry in entries {
+                statement
+                    .execute(params![
+                        entry.scan_id,
+                        entry.path,
+                        entry.parent_path,
+                        entry.name,
+                        entry.entry_type.as_str(),
+                        entry.size_bytes,
+                        entry.apparent_size_bytes,
+                        entry.file_count,
+                        entry.child_count,
+                        entry.modified_at.map(|value| value.to_rfc3339()),
+                    ])
+                    .with_context(|| format!("save entry {}", entry.path))?;
+            }
+        }
+        transaction.commit().context("save entries")
     }
 
     /// Persist live progress counters for a running scan.
@@ -135,16 +146,23 @@ impl Repository {
         Ok(())
     }
 
-    /// Record a non-fatal scan issue and keep the scan running.
-    pub fn add_issue(&self, scan_id: i64, path: &str, message: &str) -> anyhow::Result<()> {
-        self.connection()?
-            .execute(
-                "INSERT INTO scan_issue (scan_id, path, message, created_at)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![scan_id, path, message, Utc::now().to_rfc3339()],
-            )
-            .with_context(|| format!("insert scan issue for {path}"))?;
-        Ok(())
+    /// Record non-fatal scan issues, given as paths and messages, in one transaction.
+    pub fn add_issues(&self, scan_id: i64, issues: &[(String, String)]) -> anyhow::Result<()> {
+        if issues.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.connection()?;
+        let transaction = conn.transaction().context("begin saving scan issues")?;
+        for (path, message) in issues {
+            transaction
+                .execute(
+                    "INSERT INTO scan_issue (scan_id, path, message, created_at)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![scan_id, path, message, Utc::now().to_rfc3339()],
+                )
+                .with_context(|| format!("insert scan issue for {path}"))?;
+        }
+        transaction.commit().context("save scan issues")
     }
 
     /// Complete a scan successfully.
@@ -476,6 +494,7 @@ impl Repository {
                      name TEXT NOT NULL,
                      entry_type TEXT NOT NULL,
                      size_bytes INTEGER NOT NULL,
+                     apparent_size_bytes INTEGER,
                      file_count INTEGER NOT NULL,
                      child_count INTEGER NOT NULL,
                      modified_at TEXT,
@@ -500,6 +519,24 @@ impl Repository {
                  CREATE INDEX IF NOT EXISTS idx_scan_root_started ON scan (root_path, started_at DESC);",
             )
             .context("initialize database schema")?;
+        self.add_apparent_size_column()
+    }
+
+    /// Upgrade databases from 0.1.0, which stored the apparent size as `size_bytes`.
+    ///
+    /// Old rows keep a null here, and reading them falls back to `size_bytes`.
+    fn add_apparent_size_column(&self) -> anyhow::Result<()> {
+        let conn = self.connection()?;
+        let exists = conn
+            .prepare("SELECT 1 FROM pragma_table_info('entry') WHERE name = 'apparent_size_bytes'")?
+            .exists([])?;
+        if !exists {
+            conn.execute(
+                "ALTER TABLE entry ADD COLUMN apparent_size_bytes INTEGER",
+                [],
+            )
+            .context("add apparent size to stored entries")?;
+        }
         Ok(())
     }
 
@@ -531,7 +568,8 @@ impl Repository {
     fn get_entry(&self, scan_id: i64, path: &str) -> anyhow::Result<Option<Entry>> {
         let conn = self.connection()?;
         let mut statement = conn.prepare(
-            "SELECT scan_id, path, parent_path, name, entry_type, size_bytes, file_count, child_count, modified_at
+            "SELECT scan_id, path, parent_path, name, entry_type, size_bytes,
+                    COALESCE(apparent_size_bytes, size_bytes), file_count, child_count, modified_at
              FROM entry WHERE scan_id = ?1 AND path = ?2",
         )?;
         statement
@@ -543,7 +581,8 @@ impl Repository {
     fn list_children(&self, scan_id: i64, parent_path: &str) -> anyhow::Result<Vec<Entry>> {
         let conn = self.connection()?;
         let mut statement = conn.prepare(
-            "SELECT scan_id, path, parent_path, name, entry_type, size_bytes, file_count, child_count, modified_at
+            "SELECT scan_id, path, parent_path, name, entry_type, size_bytes,
+                    COALESCE(apparent_size_bytes, size_bytes), file_count, child_count, modified_at
              FROM entry WHERE scan_id = ?1 AND parent_path = ?2 ORDER BY size_bytes DESC, name ASC",
         )?;
         let entries = statement
@@ -588,6 +627,10 @@ impl Repository {
                 name: name_for_path(path),
                 entry_type,
                 size_bytes: merged_children.iter().map(|child| child.size_bytes).sum(),
+                apparent_size_bytes: merged_children
+                    .iter()
+                    .map(|child| child.apparent_size_bytes)
+                    .sum(),
                 file_count: merged_children.iter().map(|child| child.file_count).sum(),
                 child_count: merged_children.len() as u64,
                 modified_at,
@@ -610,6 +653,7 @@ impl Repository {
             name: name_for_path(path),
             entry_type: EntryType::Directory,
             size_bytes: 0,
+            apparent_size_bytes: 0,
             file_count: 0,
             child_count: 0,
             modified_at: None,
@@ -691,9 +735,10 @@ impl Repository {
             name: row.get(3)?,
             entry_type: EntryType::from_db(&row.get::<_, String>(4)?),
             size_bytes: row.get(5)?,
-            file_count: row.get(6)?,
-            child_count: row.get(7)?,
-            modified_at: row.get::<_, Option<String>>(8)?.map(parse_datetime),
+            apparent_size_bytes: row.get(6)?,
+            file_count: row.get(7)?,
+            child_count: row.get(8)?,
+            modified_at: row.get::<_, Option<String>>(9)?.map(parse_datetime),
         })
     }
 
@@ -731,6 +776,7 @@ fn entry_to_node(entry: &Entry, freshness: Freshness, source_scan_id: Option<i64
         name: entry.name.clone(),
         entry_type: entry.entry_type,
         size_bytes: entry.size_bytes,
+        apparent_size_bytes: entry.apparent_size_bytes,
         file_count: entry.file_count,
         child_count: entry.child_count,
         modified_at: entry.modified_at,

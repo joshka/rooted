@@ -35,6 +35,18 @@ Returns the effective scan context, including:
 - the live `scan_progress` row
 - recent `scan_issue` rows
 
+## Sizes
+
+Every file and folder has two sizes:
+
+- `size_bytes`: allocated disk space, which is what a full disk is made of
+- `apparent_size_bytes`: the length of the contents, as `ls -l` shows
+
+A file with several hard links is counted once, under the name that sorts first. Its other names have
+a size and `file_count` of 0.
+
+`entry_type` is `root`, `directory`, `file`, `symlink` or `other` (a socket, pipe or device).
+
 ## `GET /api/overview`
 
 Query parameters:
