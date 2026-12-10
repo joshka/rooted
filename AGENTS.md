@@ -8,14 +8,15 @@
   over documenting one-off operator actions.
 - If a small follow-up is clear, isolated, and faster to land than to track, it can go into its
   own small change and PR without first opening a GitHub issue.
-- GitHub issues synced into Linear may still need manual assignment to the `Rooted` project.
+- Track work in GitHub issues. The pinned roadmap, [issue 1](https://github.com/joshka/rooted/issues/1),
+  lists planned work in build order. Add new planned work there.
 
-## Linear Workflow
+## Issue Workflow
 
 - Before starting work that depends on the current remote state, run `jj git fetch --no-pager
   --remote origin`.
-- Start a Linear task in a fresh `jj` change from `main` unless it is clearly a direct follow-up to
-  an open PR branch.
+- Start a task in a fresh `jj` change from `main` unless it is clearly a direct follow-up to an open
+  PR branch.
 - Keep one atomic task per PR unless the changes are inseparable.
 - If there is a matching GitHub issue, reference it from the PR body and close it when the PR fully
   completes that work.
@@ -25,9 +26,7 @@
   creating a GitHub issue.
 - Only branch from an open PR when the follow-up is clearly part of that same review thread, such as
   fixing CI or addressing review feedback. Otherwise, start from `main`.
-- When synced GitHub issues appear in Linear without the `Rooted` project, assign the project
-  manually.
-- Use the verification in the PR body to reflect the actual checks run for that Linear task.
+- Use the verification in the PR body to reflect the actual checks run for that task.
 
 ## Version Control
 
@@ -50,7 +49,7 @@
 - Keep changes atomic. If a process note or small cleanup does not belong in the current product
   change, put it in a separate change from `main`.
 - When a PR fully completes a tracked GitHub issue, include a closing reference such as `Closes
-  #12` in the PR body so GitHub and Linear stay in sync.
+  #12` in the PR body so the issue closes and the roadmap stays current.
 
 ## Screenshot Policy
 
