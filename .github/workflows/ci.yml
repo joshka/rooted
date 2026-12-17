@@ -4,15 +4,22 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: taiki-e/install-action@just
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2.90.12
+        with:
+          tool: just
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4.4.0
         with:
           node-version: 24
       - name: Rust fmt
@@ -30,3 +37,37 @@ jobs:
         run: just frontend-e2e
       - name: Frontend build
         run: just frontend-build
+
+  # Checks that .github/workflows/actions.lock matches the workflows. To add or bump an action, or
+  # fix a failure here, see docs/github-actions.md.
+  lockfile:
+    name: actions lockfile
+    runs-on: ubuntu-slim
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4.4.0
+        with:
+          persist-credentials: false
+      - run: gh extension install github/gh-actions-lock --pin v0.5.1
+      - run: gh actions-lock --verify
+
+  # Passes only if every job above did. Require this one check to make them all block merging.
+  required:
+    runs-on: ubuntu-slim
+    needs: [test, lockfile]
+    if: ${{ always() }}
+    permissions: {}
+    steps:
+      - name: Check required jobs
+        env:
+          NEEDS_JSON: ${{ toJson(needs) }}
+          FAILED: >-
+            ${{
+              contains(needs.*.result, 'failure')
+              || contains(needs.*.result, 'cancelled')
+              || contains(needs.*.result, 'skipped')
+            }}
+        run: |
+          echo "$NEEDS_JSON"
+          [ "$FAILED" = false ]
