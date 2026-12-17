@@ -5,12 +5,13 @@ RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 COPY frontend/ ./
 RUN npm run build
 
-FROM rust:1.92-bookworm AS backend-builder
+FROM rust:1-bookworm AS backend-builder
 WORKDIR /app
-COPY Cargo.toml Cargo.toml
+COPY .cargo .cargo
+COPY Cargo.toml Cargo.lock ./
 COPY backend/Cargo.toml backend/Cargo.toml
 COPY backend/src backend/src
-RUN cargo build --release --manifest-path backend/Cargo.toml
+RUN cargo build --release --locked --manifest-path backend/Cargo.toml
 
 FROM debian:bookworm-slim
 WORKDIR /app
