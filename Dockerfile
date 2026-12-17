@@ -1,11 +1,11 @@
-FROM node:24-bookworm-slim AS frontend-builder
+FROM node:26-bookworm-slim AS frontend-builder
 WORKDIR /app/frontend
 COPY frontend/package.json frontend/package-lock.json* ./
 RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 COPY frontend/ ./
 RUN npm run build
 
-FROM rust:1.92-bookworm AS backend-builder
+FROM rust:1.100-bookworm AS backend-builder
 WORKDIR /app
 COPY Cargo.toml Cargo.toml
 COPY backend/Cargo.toml backend/Cargo.toml
