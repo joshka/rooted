@@ -1,115 +1,239 @@
-//! Runtime configuration loaded from environment variables.
+//! Runtime configuration.
 //!
-//! The application keeps configuration intentionally small so operators can understand deployment
-//! behavior from a single file. Values here correspond directly to Docker and reverse-proxy docs.
+//! Simple installs use `ROOTED_*` environment variables. Installs that need names or per-root rules
+//! point `ROOTED_CONFIG` at a TOML file instead, read by [`file`]. Either way the result is a list
+//! of [`Root`]s.
+
+mod file;
 
 use std::env;
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, anyhow, bail};
+use serde::Serialize;
+use tracing::warn;
 
 use crate::scanner::ScanRules;
 use crate::scanner::exclusions::{DEFAULT_EXCLUSIONS, Exclusions};
+use crate::scanner::mounts::{SkippedMounts, read_mounts};
+
+/// Settings that the config file replaces, so setting one alongside it is a mistake.
+const REPLACED_BY_FILE: &[&str] = &[
+    "ROOTED_SCAN_ROOTS",
+    "ROOTED_SCAN_EXCLUDE",
+    "ROOTED_CROSS_FILESYSTEMS",
+    "ROOTED_SCAN_INTERVAL_SECONDS",
+];
+
+/// One folder that can be scanned.
+#[derive(Clone, Debug, Serialize)]
+pub struct Root {
+    /// Stays the same when the root is renamed or mounted somewhere else.
+    pub id: String,
+    /// What people call it.
+    pub name: String,
+    /// Canonical path, or the path as configured while the folder is missing.
+    pub path: PathBuf,
+    /// What every scan of this root leaves out.
+    #[serde(skip)]
+    pub rules: ScanRules,
+}
 
 /// Immutable runtime configuration shared by the HTTP server and background jobs.
 #[derive(Clone, Debug)]
 pub struct Config {
     /// SQLite file path used for scan persistence.
     pub database_path: PathBuf,
-    /// Filesystem roots that scans may target.
-    pub scan_roots: Vec<PathBuf>,
+    /// Folders that scans may target. Never empty.
+    pub roots: Vec<Root>,
     /// Address the Axum server binds to.
     pub bind_addr: String,
     /// Optional directory that contains Vite build output served in production.
     pub static_dir: Option<PathBuf>,
     /// Optional scan interval. When present, a scheduler launches scans at this cadence.
     pub scan_interval_seconds: Option<u64>,
-    /// What every scan leaves out.
-    pub scan_rules: ScanRules,
 }
 
 impl Config {
-    /// Load configuration from `ROOTED_*` variables with small, predictable defaults.
+    /// Load configuration from the environment and, if named there, the config file.
     pub fn from_env() -> anyhow::Result<Self> {
+        Self::from_vars(|name| env::var(name).ok())
+    }
+
+    /// Load configuration with `var` standing in for the environment.
+    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
+        let set = |name: &str| var(name).filter(|value| !value.trim().is_empty());
         let database_path =
-            env::var("ROOTED_DATABASE_PATH").unwrap_or_else(|_| "dev-data/rooted.db".into());
-        let scan_roots = env::var("ROOTED_SCAN_ROOTS").unwrap_or_else(|_| ".".into());
-        let bind_addr = env::var("ROOTED_BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
-        let static_dir = env::var("ROOTED_STATIC_DIR").ok().map(PathBuf::from);
-        let scan_interval_seconds = match env::var("ROOTED_SCAN_INTERVAL_SECONDS") {
-            Ok(value) if !value.trim().is_empty() => Some(
+            var("ROOTED_DATABASE_PATH").unwrap_or_else(|| "dev-data/rooted.db".into());
+        let bind_addr = var("ROOTED_BIND_ADDR").unwrap_or_else(|| "127.0.0.1:3000".into());
+        let static_dir = var("ROOTED_STATIC_DIR").map(PathBuf::from);
+        let scan_interval_seconds = set("ROOTED_SCAN_INTERVAL_SECONDS")
+            .map(|value| {
                 value
                     .parse::<u64>()
-                    .with_context(|| format!("parse ROOTED_SCAN_INTERVAL_SECONDS={value}"))?,
-            ),
-            _ => None,
-        };
-
-        let scan_rules = parse_scan_rules(
-            env::var("ROOTED_SCAN_EXCLUDE").ok().as_deref(),
-            env::var("ROOTED_CROSS_FILESYSTEMS").ok().as_deref(),
-        )?;
-
-        let roots = scan_roots
-            .split(',')
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .collect::<Vec<_>>();
-
-        if roots.is_empty() {
-            bail!("ROOTED_SCAN_ROOTS must contain at least one path");
-        }
-
-        let normalized_roots = roots
-            .into_iter()
-            .map(|path| {
-                path.canonicalize().with_context(|| {
-                    format!("canonicalize configured scan root {}", path.display())
-                })
+                    .with_context(|| format!("parse ROOTED_SCAN_INTERVAL_SECONDS={value}"))
             })
-            .collect::<Result<Vec<_>, _>>()?;
+            .transpose()?;
+
+        let roots = match set("ROOTED_CONFIG") {
+            Some(config_file) => {
+                if let Some(name) = REPLACED_BY_FILE.iter().find(|name| set(name).is_some()) {
+                    bail!("set either ROOTED_CONFIG or {name}, not both");
+                }
+                load_file(Path::new(&config_file))
+                    .with_context(|| format!("read ROOTED_CONFIG file {config_file}"))?
+            }
+            None => {
+                let rules = parse_scan_rules(
+                    var("ROOTED_SCAN_EXCLUDE").as_deref(),
+                    var("ROOTED_CROSS_FILESYSTEMS").as_deref(),
+                )?;
+                // The container image names its default here, so that it does not clash with a
+                // config file.
+                let scan_roots = var("ROOTED_SCAN_ROOTS")
+                    .or_else(|| set("ROOTED_DEFAULT_SCAN_ROOTS"))
+                    .unwrap_or_else(|| ".".into());
+                env_roots(&scan_roots, rules)?
+            }
+        };
 
         Ok(Self {
             database_path: PathBuf::from(database_path),
-            scan_roots: normalized_roots,
+            roots,
             bind_addr,
             static_dir,
             scan_interval_seconds,
-            scan_rules,
         })
     }
 
     /// Return the first configured root, which acts as the default root in API calls and UI state.
-    pub fn default_root(&self) -> PathBuf {
-        self.scan_roots
+    pub fn default_root(&self) -> &Root {
+        self.roots
             .first()
-            .cloned()
             .expect("configuration guarantees at least one scan root")
+    }
+
+    /// The configured root at exactly this path.
+    pub fn root(&self, path: &Path) -> Option<&Root> {
+        self.roots.iter().find(|root| root.path == path)
     }
 
     /// Validate that an API request only targets a root configured for this deployment.
     pub fn resolve_requested_root(&self, root: Option<&str>) -> anyhow::Result<PathBuf> {
-        let requested = root
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.default_root());
-        let normalized = requested
-            .canonicalize()
-            .with_context(|| format!("canonicalize requested root {}", requested.display()))?;
+        let Some(requested) = root.map(Path::new) else {
+            return Ok(self.default_root().path.clone());
+        };
+        // A missing root can still be asked for by its configured path, to see its history.
+        self.root(requested)
+            .or_else(|| self.root(&requested.canonicalize().ok()?))
+            .map(|root| root.path.clone())
+            .ok_or_else(|| anyhow!("{} is not a configured root", requested.display()))
+    }
+}
 
-        if self
-            .scan_roots
-            .iter()
-            .any(|candidate| candidate == &normalized)
-        {
-            Ok(normalized)
-        } else {
-            Err(anyhow!(
-                "requested root {} is not in ROOTED_SCAN_ROOTS",
-                normalized.display()
-            ))
+/// Build roots from the comma-separated `ROOTED_SCAN_ROOTS`, using each path as its ID and name.
+fn env_roots(scan_roots: &str, rules: ScanRules) -> anyhow::Result<Vec<Root>> {
+    let roots: Vec<Root> = scan_roots
+        .split(',')
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| {
+            let path = resolve_path(Path::new(value))?;
+            let name = path.display().to_string();
+            Ok(Root {
+                id: name.clone(),
+                name,
+                path,
+                rules: rules.clone(),
+            })
+        })
+        .collect::<anyhow::Result<_>>()?;
+    if roots.is_empty() {
+        bail!("ROOTED_SCAN_ROOTS must contain at least one path");
+    }
+    if let Some((outer, inner)) = overlap(&roots)? {
+        bail!(
+            "ROOTED_SCAN_ROOTS: {} is inside {}, so it would be counted twice",
+            roots[inner].path.display(),
+            roots[outer].path.display()
+        );
+    }
+    Ok(roots)
+}
+
+fn load_file(path: &Path) -> anyhow::Result<Vec<Root>> {
+    let contents = fs::read_to_string(path).context("read the file")?;
+    let parsed = file::parse(&contents)?;
+    let lines: Vec<usize> = parsed.iter().map(|parsed| parsed.line).collect();
+    let mut roots = Vec::new();
+    for parsed in parsed {
+        let mut root = parsed.root;
+        root.path = resolve_path(&root.path)?;
+        roots.push(root);
+    }
+    if let Some((outer, inner)) = overlap(&roots)? {
+        bail!(
+            "line {}: root {:?} is inside root {:?} (line {}), so it would be counted twice",
+            lines[inner],
+            roots[inner].id,
+            roots[outer].id,
+            lines[outer]
+        );
+    }
+    Ok(roots)
+}
+
+/// Canonicalize a root, keeping a missing one so that it does not stop the others.
+fn resolve_path(path: &Path) -> anyhow::Result<PathBuf> {
+    match path.canonicalize() {
+        Ok(path) => Ok(path),
+        Err(error) => {
+            warn!("scan root {} is unavailable: {error}", path.display());
+            std::path::absolute(path)
+                .with_context(|| format!("resolve scan root {}", path.display()))
         }
     }
+}
+
+/// Find two roots where scanning the first would also count the second, as their indexes.
+///
+/// A root may sit inside another if the outer scan leaves it out, as it does for another disk
+/// mounted there unless it crosses filesystems.
+fn overlap(roots: &[Root]) -> anyhow::Result<Option<(usize, usize)>> {
+    let mut mounts = None;
+    for (outer, a) in roots.iter().enumerate() {
+        for (inner, b) in roots.iter().enumerate() {
+            if outer == inner || !b.path.starts_with(&a.path) {
+                continue;
+            }
+            if a.path == b.path {
+                return Ok(Some((outer.min(inner), outer.max(inner))));
+            }
+            if mounts.is_none() {
+                mounts = Some(read_mounts()?);
+            }
+            let skipped = SkippedMounts::choose(
+                mounts.as_deref().unwrap_or_default(),
+                &a.path,
+                a.rules.cross_filesystems,
+            );
+            let left_out = b
+                .path
+                .ancestors()
+                .take_while(|path| *path != a.path)
+                .filter_map(|path| Some((path.parent()?, path.file_name()?)))
+                .any(|(parent, name): (&Path, &OsStr)| {
+                    skipped.contains(parent, name)
+                        || a.rules.exclusions.matches(&a.path, parent, name)
+                });
+            if !left_out {
+                return Ok(Some((outer, inner)));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Interpret `ROOTED_SCAN_EXCLUDE` and `ROOTED_CROSS_FILESYSTEMS`, where `None` means unset.

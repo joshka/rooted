@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Name roots and give each its own rules in a TOML file set by `ROOTED_CONFIG`.
+- Refuse roots that would count each other's files. A root that is missing at startup no longer
+  stops the others.
 - Scan in parallel, which is many times faster.
 - Report allocated disk space instead of file length, and count hard links once. Sparse files no
   longer inflate totals. The length is still available from the API as `apparent_size_bytes`.

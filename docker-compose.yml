@@ -6,7 +6,6 @@ services:
       - "3000:3000"
     environment:
       ROOTED_DATABASE_PATH: /data/rooted.db
-      ROOTED_SCAN_ROOTS: /scan
       ROOTED_STATIC_DIR: /app/static
       ROOTED_BIND_ADDR: 0.0.0.0:3000
     volumes:

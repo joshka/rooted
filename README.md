@@ -106,6 +106,8 @@ Key environment variables:
 
 - `ROOTED_DATABASE_PATH`: SQLite file path
 - `ROOTED_SCAN_ROOTS`: comma-separated allowed scan roots
+- `ROOTED_CONFIG`: a TOML file with a section per root, in place of the scan settings below. See
+  [deployment](docs/deployment.md#config-file)
 - `ROOTED_BIND_ADDR`: HTTP bind address
 - `ROOTED_STATIC_DIR`: built frontend asset directory
 - `ROOTED_SCAN_INTERVAL_SECONDS`: optional fixed-interval scheduled scans

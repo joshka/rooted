@@ -9,7 +9,7 @@ use tower_http::trace::TraceLayer;
 use tracing::{error, info};
 
 use crate::api;
-use crate::config::Config;
+use crate::config::{Config, Root};
 use crate::db::Repository;
 use crate::frontend;
 use crate::scanner;
@@ -40,9 +40,9 @@ impl AppState {
     /// Return configured roots as strings for API responses.
     pub fn configured_roots(&self) -> Vec<String> {
         self.config
-            .scan_roots
+            .roots
             .iter()
-            .map(|path| path.to_string_lossy().to_string())
+            .map(|root| root.path.to_string_lossy().to_string())
             .collect()
     }
 
@@ -57,7 +57,10 @@ impl AppState {
             let mut ticker = tokio::time::interval(Duration::from_secs(interval_seconds));
             loop {
                 ticker.tick().await;
-                for root in state.config.scan_roots.clone() {
+                for Root {
+                    path: root, rules, ..
+                } in state.config.roots.clone()
+                {
                     let root_string = root.to_string_lossy().to_string();
                     match state.repository.latest_running_scan(&root_string) {
                         Ok(Some(_)) => continue,
@@ -78,7 +81,6 @@ impl AppState {
                         Ok(scan) => {
                             info!("starting scheduled scan {} for {}", scan.id, root.display());
                             let repository = Arc::clone(&state.repository);
-                            let rules = state.config.scan_rules.clone();
                             tokio::spawn(async move {
                                 scanner::spawn_scan(repository, scan.id, root, rules).await;
                             });
