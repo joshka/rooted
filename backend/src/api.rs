@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::AppState;
 use crate::config::Root;
 use crate::domain::RunScanRequest;
-use crate::domain::Scan;
+use crate::domain::{Scan, TreeResponse};
 use crate::scanner::queue::{Job, Requested};
 
 /// Query parameters shared by endpoints that can target a specific root or scan.
@@ -30,6 +30,15 @@ pub struct ScanQuery {
 pub struct PathQuery {
     pub root_path: Option<String>,
     pub scan_id: Option<i64>,
+    pub path: Option<String>,
+}
+
+/// Query parameters for a path that can be compared with another scan.
+#[derive(Debug, Deserialize)]
+pub struct TreeQuery {
+    pub root_path: Option<String>,
+    pub scan_id: Option<i64>,
+    pub compare_scan_id: Option<i64>,
     pub path: Option<String>,
 }
 
@@ -185,6 +194,23 @@ pub async fn path_detail(
         .path_detail(&root_path, &path, query.scan_id)
         .map_err(ApiError::from)?;
     Ok(Json(serde_json::json!(payload)))
+}
+
+/// Return a folder with two levels of children.
+pub async fn tree(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<TreeQuery>,
+) -> Result<Json<TreeResponse>, ApiError> {
+    let root_path = state
+        .resolve_root(query.root_path.as_deref())
+        .map_err(ApiError::from)?;
+    let path = query.path.unwrap_or_else(|| root_path.clone());
+    state
+        .repository
+        .tree(&root_path, &path, query.scan_id, query.compare_scan_id)
+        .map_err(ApiError::from)?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found(format!("{path} was not found in that scan")))
 }
 
 /// Return a merged treemap view.

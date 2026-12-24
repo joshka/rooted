@@ -76,6 +76,12 @@ ROOTED_BENCH_ROOT=/usr cargo test --release -- --ignored --nocapture benchmark
 Set `ROOTED_BENCH_CROSS=1` as well to enter other filesystems in `benchmark`. To compare the total with
 `du -xs --block-size=1` on Linux, subtract the blocks used by the folders themselves.
 
+`benchmark_tree` needs no folder. It times `/api/tree` on a made-up scan of a million entries:
+
+```bash
+cargo test --release -- --ignored --nocapture benchmark_tree
+```
+
 ## Incremental Implementation Notes
 
 The MVP was built in these phases:

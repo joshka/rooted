@@ -26,6 +26,7 @@ All notable changes to this project will be documented in this file.
 - Leave out snapshot folders by default, configurable with `ROOTED_SCAN_EXCLUDE`.
 - **Start a new database.** Scans made by 0.1.0 are not converted. On first start the old file is
   renamed, from `rooted.db` to `rooted.old.db`, and can be deleted when you no longer need it.
+- Add `GET /api/tree`, which returns two levels of a folder at once and can compare two scans.
 - Store only what changed since the last scan, which makes the database many times smaller. Files
   below 1 MiB are stored as one figure per folder, configurable with `ROOTED_SMALL_FILE_BYTES`.
 - Remove old scans: all are kept for 30 days, then one a week for a year. Change this with

@@ -4,7 +4,8 @@
 //! - [`running`] holds scans in progress, in memory,
 //! - [`save`] stores a finished scan as the changes since the previous one,
 //! - [`items`] reads files and folders back as they were at any scan,
-//! - [`view`] combines the last two into what a root looks like,
+//! - [`view`] combines the running and saved scans into what a root looks like,
+//! - [`tree`] builds the nested response for the treemap,
 //! - [`retention`] removes old scans,
 //! - this module keeps the scan records and builds the API responses.
 //!
@@ -16,6 +17,7 @@ pub mod retention;
 pub mod running;
 mod save;
 mod schema;
+mod tree;
 pub mod view;
 
 use std::collections::{BTreeSet, HashMap};
