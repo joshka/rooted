@@ -2,6 +2,10 @@
 
 The rooted API is JSON-only and intentionally small.
 
+## `GET /health`
+
+Returns `{"status":"ok"}` while the server is running.
+
 ## `GET /api/scans`
 
 Query parameters:

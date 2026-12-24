@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -38,6 +39,20 @@ jobs:
       - name: Frontend build
         run: just frontend-build
 
+  # Builds the container image and runs a scan with it, without publishing it.
+  image:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --tag rooted:ci .
+      - run: scripts/smoke-image.sh rooted:ci
+
   # Checks that .github/workflows/actions.lock matches the workflows. To add or bump an action, or
   # fix a failure here, see docs/github-actions.md.
   lockfile:
@@ -55,7 +70,7 @@ jobs:
   # Passes only if every job above did. Require this one check to make them all block merging.
   required:
     runs-on: ubuntu-slim
-    needs: [test, lockfile]
+    needs: [test, image, lockfile]
     if: ${{ always() }}
     permissions: {}
     steps:

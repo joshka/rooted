@@ -15,7 +15,42 @@ Recommended mounts:
 
 ## Docker Compose Example
 
-See [`docker-compose.yml`](../docker-compose.yml).
+[`docker-compose.yml`](../docker-compose.yml) builds the image from this repository. To use the
+published image instead, replace `build: .` with `image: ghcr.io/joshka/rooted:latest`, or with a
+version such as `:0.2.0` to choose when to upgrade.
+
+It scans `/home` unless you set `ROOTED_SCAN_DIR` or edit the volume. To scan several folders, mount
+each one below `/scan`, and list them in `ROOTED_SCAN_ROOTS` if you want to see them separately.
+
+The container can only write to `/data`. Its own filesystem is read-only, it has no Linux
+capabilities, and it cannot gain any.
+
+### Which User It Runs As
+
+There are two ways to run it:
+
+- **As a normal user**, which is the default. The container runs as user and group 1000 and sees what
+  that user can read. Folders it cannot read are listed as scan issues and are missing from the
+  totals. Set `user: "1001:1001"` to run as someone else.
+- **As root, with the scanned folder mounted read-only.** This sees everything. Uncomment `user` and
+  `cap_add` in the Compose file. Root in the container normally has a dozen or so capabilities. This
+  leaves only `DAC_OVERRIDE`, which skips file permission checks. The `:ro` on the volume still stops
+  it from changing anything there.
+
+The `/data` volume has to be writable by whichever user you choose. A new named volume already is for
+user 1000 and for root. For any other user, for a folder of your own, or to go back from root to a
+normal user, change its owner first:
+
+```sh
+docker compose run --rm --user 0:0 --cap-add CHOWN --cap-add DAC_OVERRIDE rooted \
+  chown -R 1000:1000 /data
+```
+
+### Health Check
+
+`GET /health` answers `{"status":"ok"}` while the server is running. The image uses it as its health
+check, through `rooted health`. It shows nothing private, so a proxy or uptime monitor can call it
+without signing in.
 
 ## Reverse Proxy and External Auth
 

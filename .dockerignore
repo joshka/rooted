@@ -1,0 +1,12 @@
+# Only what the Dockerfile copies, so local databases and build output never reach the image.
+*
+!.cargo
+!Cargo.toml
+!Cargo.lock
+!backend/Cargo.toml
+!backend/src
+!frontend
+frontend/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report

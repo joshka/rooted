@@ -4,6 +4,41 @@ rooted is a small self-hosted filesystem visualizer that scans one or more confi
 roots, stores point-in-time snapshots in SQLite, and presents a web UI for disk usage, diffs, and
 in-progress rescans.
 
+## Quick start
+
+Save this as `compose.yaml`, change `/home` to the folder you want to look at, and run
+`docker compose up -d`:
+
+```yaml
+services:
+  rooted:
+    image: ghcr.io/joshka/rooted:latest
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - rooted-data:/data
+      - /home:/scan:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  rooted-data:
+```
+
+Then open <http://127.0.0.1:3000> and start a scan.
+
+The image is published with each release, and there has not been one yet. Until then, clone this
+repository and run `docker compose up --build`, which uses the same settings.
+
+rooted runs as a normal user, so it cannot see inside folders that only root can read, and only this
+machine can connect. [Deployment](docs/deployment.md) explains how to change both.
+
 ## Status
 
 This repository contains the first release-quality MVP. The product is intentionally narrow:
@@ -20,8 +55,8 @@ Use `cd frontend && npm run capture:screenshots` to refresh the current screensh
 itself as the source material for a curated scan fixture so the README images reflect the actual
 rooted project tree without depending on local build artifacts or generated directories.
 
-If you want a treemap of this repository specifically, run `cd frontend && npm run capture:screenshots`
-and use the generated `treemap.png`.
+If you want a treemap of this repository specifically, run
+`cd frontend && npm run capture:screenshots` and use the generated `treemap.png`.
 Plain `npm run test:e2e` uses the deterministic `alpha` and `beta` fixture directories instead, so
 those names appearing in the UI means the repo-backed screenshot flow was not the one being used.
 
@@ -86,19 +121,6 @@ just dev-frontend
 1. Open `http://127.0.0.1:5173`.
 
 By default the backend scans the current directory and stores SQLite data in `backend/dev-data`.
-
-## Docker Usage
-
-Build and run with Docker Compose:
-
-```bash
-docker compose up --build
-```
-
-Important mounts:
-
-- `/data`: writable SQLite and runtime data
-- `/scan`: read-only filesystem root to inspect
 
 ## Configuration
 

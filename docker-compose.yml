@@ -1,18 +1,27 @@
 services:
   rooted:
-    build:
-      context: .
+    build: .
     ports:
-      - "3000:3000"
-    environment:
-      ROOTED_DATABASE_PATH: /data/rooted.db
-      ROOTED_STATIC_DIR: /app/static
-      ROOTED_BIND_ADDR: 0.0.0.0:3000
+      # Only this machine can connect. There is no sign-in, so before changing this to "3000:3000",
+      # read docs/deployment.md.
+      - "127.0.0.1:3000:3000"
     volumes:
       - rooted-data:/data
-      - /:/scan:ro
+      # The folder to look at: change the part before the first colon.
+      - ${ROOTED_SCAN_DIR:-/home}:/scan:ro
+    # rooted only writes to /data, and needs no privileges.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # To also see folders that only root can read, uncomment these. See docs/deployment.md.
+    # user: "0:0"
+    # cap_add:
+    #   - DAC_OVERRIDE
     restart: unless-stopped
 
 volumes:
   rooted-data:
-
