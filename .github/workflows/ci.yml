@@ -21,7 +21,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-node@v4.4.0
         with:
-          node-version: 24
+          node-version: 26
       - name: Rust fmt
         run: just backend-fmt-check
       - name: Frontend install
