@@ -36,6 +36,8 @@ Do not expose the app directly to the internet without protection.
 - `ROOTED_BIND_ADDR`
 - `ROOTED_STATIC_DIR`
 - `ROOTED_SCHEDULE`
+- `ROOTED_SCHEDULED_SPEED`
+- `ROOTED_MANUAL_SPEED`
 - `TZ`
 - `ROOTED_CROSS_FILESYSTEMS`
 - `ROOTED_SCAN_EXCLUDE`
@@ -84,6 +86,20 @@ when a scan was due, it runs at startup when that was less than an hour ago.
 
 `ROOTED_SCAN_INTERVAL_SECONDS` still works for one more release, with a warning.
 
+## Scan Speed
+
+There are two speeds, and both find the same things:
+
+- `normal` reads with several threads and does not pause.
+- `gentle` reads with one thread and rests for about as long as it worked, so it slows down by itself
+  when the disk is busy. It takes at least twice as long as one thread working flat out. On Linux it
+  also runs at low CPU and disk priority, though some I/O schedulers ignore disk priority.
+
+Scheduled scans are `gentle` and manual ones `normal`. Change this with `ROOTED_SCHEDULED_SPEED` and
+`ROOTED_MANUAL_SPEED`, or `scheduled_speed` and `manual_speed` for one root in the config file.
+
+The effect of either speed on another program reading the same spinning disk has not been measured.
+
 ## Config File
 
 To name roots or give each one its own rules, set `ROOTED_CONFIG` to the path of a TOML file with one
@@ -103,6 +119,9 @@ exclude = [".snapshot", ".snapshots", "#snapshot", ".zfs", "*.part"]
 cross_filesystems = false
 # Optional, "daily" by default. See Scheduled Scans.
 schedule = "30 4 * * 1-5"
+# Optional, "gentle" and "normal" by default. See Scan Speed.
+scheduled_speed = "gentle"
+manual_speed = "normal"
 
 [[root]]
 id = "home"
@@ -113,8 +132,9 @@ In a container, mount the file and name it, for example `./rooted.toml:/etc/root
 `ROOTED_CONFIG=/etc/rooted.toml`.
 
 The file replaces `ROOTED_SCAN_ROOTS`, `ROOTED_SCAN_EXCLUDE`, `ROOTED_CROSS_FILESYSTEMS` and
-`ROOTED_SCHEDULE`, so setting one of those (or `ROOTED_SCAN_INTERVAL_SECONDS`) as well stops
-startup. A mistake in the file also stops startup, with a message naming the line.
+`ROOTED_SCHEDULE`, `ROOTED_SCHEDULED_SPEED` and `ROOTED_MANUAL_SPEED`, so setting one of those (or
+`ROOTED_SCAN_INTERVAL_SECONDS`) as well stops startup. A mistake in the file also stops startup,
+with a message naming the line.
 
 With either method, a root may not be inside another root that would also count it. A separate disk
 mounted inside a root is fine unless the outer root crosses filesystems. A root that is missing at

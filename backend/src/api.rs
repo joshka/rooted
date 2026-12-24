@@ -106,7 +106,7 @@ pub async fn run_scan(
         .ok_or_else(|| ApiError::not_found(format!("{root_path} is not a configured root")))?;
     let job = Job {
         root: root.path.clone(),
-        rules: root.rules.clone(),
+        rules: root.rules_at(root.manual_speed),
         label: request.label,
     };
     match state.queue.request(job).map_err(ApiError::from)? {

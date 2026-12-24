@@ -834,6 +834,7 @@ dependencies = [
  "globset",
  "http",
  "iana-time-zone",
+ "libc",
  "mime_guess",
  "rusqlite",
  "serde",

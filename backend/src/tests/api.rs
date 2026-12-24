@@ -28,6 +28,8 @@ async fn overview_endpoint_returns_json() {
             path: scan_root.canonicalize().unwrap(),
             rules: parse_scan_rules(None, None).unwrap(),
             schedule: Schedule::Off,
+            scheduled_speed: Default::default(),
+            manual_speed: Default::default(),
         }],
         bind_addr: "127.0.0.1:0".into(),
         static_dir: None,

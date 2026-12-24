@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Run scheduled scans gently by default: one low-priority thread that rests as long as it works.
 - Scan each root daily at 03:00 by default, configurable with `ROOTED_SCHEDULE` or per root in the
   config file, and run only one scan at a time. `ROOTED_SCAN_INTERVAL_SECONDS` is deprecated, and no
   longer scans again on every restart.

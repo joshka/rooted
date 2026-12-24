@@ -21,6 +21,7 @@ use dua_core::{Entry, MultiWalk, Options, Order, RootEvent};
 use super::cancel::{CancelFlag, Cancelled};
 use super::exclusions::Exclusions;
 use super::mounts::SkippedMounts;
+use super::speed::{Pacer, Speed};
 
 /// How often a walk that is waiting for the disk looks for a request to stop.
 const CANCEL_POLL: Duration = Duration::from_millis(100);
@@ -86,6 +87,7 @@ pub struct WalkRules {
     pub mounts: SkippedMounts,
     /// Entries that are not reported at all.
     pub exclusions: Exclusions,
+    pub speed: Speed,
 }
 
 /// Start walking `root`, which must be canonical for the mount rules to match.
@@ -120,8 +122,18 @@ pub fn walk(root: &Path, rules: WalkRules) -> anyhow::Result<Walk> {
 
     let rules = Arc::new(rules);
     let root = root.to_path_buf();
-    let workers = std::thread::available_parallelism().map_or(1, usize::from);
-    let walk = MultiWalk::prepare(workers, Order::ParentFirst, Options::default()).start_paths(
+    let mut options = Options::default();
+    let mut pacer = None;
+    let workers = match rules.speed {
+        Speed::Normal => std::thread::available_parallelism().map_or(1, usize::from),
+        Speed::Gentle => {
+            // Little read-ahead, so that resting here also stops the reading thread.
+            options.queued_batches_per_worker = 1;
+            pacer = Some(Pacer::new());
+            1
+        }
+    };
+    let walk = MultiWalk::prepare(workers, Order::ParentFirst, options).start_paths(
         children.into_iter().enumerate(),
         {
             let rules = Arc::clone(&rules);
@@ -140,6 +152,7 @@ pub fn walk(root: &Path, rules: WalkRules) -> anyhow::Result<Walk> {
         rules,
         branches: HashMap::new(),
         ready,
+        pacer,
         cancel: CancelFlag::default(),
         failed: false,
     })
@@ -154,6 +167,7 @@ pub struct Walk {
     branches: HashMap<usize, DirectoryId>,
     ready: VecDeque<WalkEvent>,
     cancel: CancelFlag,
+    pacer: Option<Pacer>,
     failed: bool,
 }
 
@@ -172,6 +186,12 @@ impl Iterator for Walk {
             }
             if self.failed {
                 return None;
+            }
+            if let Some(pacer) = &mut self.pacer {
+                pacer.rest_if_due(&self.cancel);
+                if self.cancel.is_cancelled() {
+                    continue;
+                }
             }
             match self.walk.recv(Some(CANCEL_POLL)) {
                 Err(RecvTimeoutError::Timeout) => {}

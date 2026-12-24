@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use tempfile::{TempDir, tempdir};
 
@@ -8,8 +10,11 @@ use crate::config::parse_scan_rules;
 use crate::db::Repository;
 use crate::domain::{EntryType, Freshness, OverviewResponse, ScanStatus};
 use crate::scanner::cancel::{CancelFlag, Cancelled};
+use crate::scanner::speed::{Pacer, Speed};
 use crate::scanner::tree::ScanTree;
-use crate::scanner::walk::{DirectoryId, FileId, FoundEntry, FoundKind, ROOT, WalkRules, walk};
+use crate::scanner::walk::{
+    DirectoryId, FileId, FoundEntry, FoundKind, ROOT, WalkEvent, WalkRules, walk,
+};
 use crate::scanner::{Results, run_scan};
 
 fn repository(temp: &TempDir) -> Arc<Repository> {
@@ -240,8 +245,83 @@ fn a_cancelled_walk_ends_with_an_error() {
     let rules = WalkRules {
         mounts: Default::default(),
         exclusions: parse_scan_rules(None, None).unwrap().exclusions,
+        speed: Default::default(),
     };
     let mut events = walk(temp.path(), rules).unwrap().cancel_with(cancel);
     assert!(events.next().unwrap().unwrap_err().is::<Cancelled>());
     assert!(events.next().is_none());
+}
+
+/// Make `folder/*/file*`, a tree large enough that a walk of it cannot be over at once.
+fn wide_tree(root: &Path) {
+    for folder in 0..100 {
+        let folder = root.join(format!("top/{folder}"));
+        fs::create_dir_all(&folder).unwrap();
+        for file in 0..30 {
+            fs::write(folder.join(format!("{file}")), b"data").unwrap();
+        }
+    }
+}
+
+fn found(speed: Speed, root: &Path) -> (u64, u64) {
+    let rules = WalkRules {
+        mounts: Default::default(),
+        exclusions: parse_scan_rules(None, None).unwrap().exclusions,
+        speed,
+    };
+    let (mut entries, mut bytes) = (0, 0);
+    for event in walk(root, rules).unwrap() {
+        if let WalkEvent::Found(entry) = event.unwrap() {
+            entries += 1;
+            bytes += entry.apparent_bytes;
+        }
+    }
+    (entries, bytes)
+}
+
+#[test]
+fn both_speeds_find_the_same_things() {
+    let temp = tempdir().unwrap();
+    wide_tree(temp.path());
+    let normal = found(Speed::Normal, temp.path());
+    assert_eq!(normal, (3_102, 12_000));
+    assert_eq!(found(Speed::Gentle, temp.path()), normal);
+}
+
+#[test]
+fn a_gentle_walk_that_is_not_being_read_stops_reading_the_disk() {
+    let temp = tempdir().unwrap();
+    wide_tree(temp.path());
+    let rules = WalkRules {
+        mounts: Default::default(),
+        exclusions: parse_scan_rules(None, None).unwrap().exclusions,
+        speed: Speed::Gentle,
+    };
+    let mut events = walk(temp.path(), rules).unwrap();
+    events.next().unwrap().unwrap();
+    // Long enough to read the whole tree, were nothing holding the reader back.
+    thread::sleep(Duration::from_millis(500));
+    fs::remove_dir_all(temp.path().join("top")).unwrap();
+    let seen = events
+        .filter(|event| matches!(event, Ok(WalkEvent::Found(_))))
+        .count();
+    assert!(seen < 1_000, "{seen} entries had been read ahead");
+}
+
+#[test]
+fn a_resting_scan_wakes_when_cancelled() {
+    let cancel = CancelFlag::default();
+    let mut pacer = Pacer::new();
+    thread::sleep(Duration::from_secs(1));
+    let canceller = thread::spawn({
+        let cancel = cancel.clone();
+        move || {
+            thread::sleep(Duration::from_millis(50));
+            cancel.cancel();
+        }
+    });
+    let resting = Instant::now();
+    pacer.rest_if_due(&cancel);
+    assert!(resting.elapsed() < Duration::from_millis(500));
+    canceller.join().unwrap();
 }
