@@ -57,7 +57,8 @@ without signing in.
 Sign-in is off by default. Before letting other machines connect, do one of these:
 
 - set `ROOTED_PASSWORD`, or connect an OpenID Connect provider. See [Sign-in](sign-in.md).
-- put rooted behind a reverse proxy that handles login, and do not publish rooted's own port.
+- put rooted behind a reverse proxy that handles login, and do not publish rooted's own port. See the
+  [reverse proxy examples](reverse-proxy.md) for Caddy, Traefik and Nginx.
 
 Use HTTPS if people connect from outside your home network, since a password or session sent over plain
 HTTP can be read on the way. A reverse proxy such as Caddy can provide it.

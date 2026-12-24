@@ -1,0 +1,12 @@
+auth.{$DOMAIN} {
+	reverse_proxy authelia:9091
+}
+
+rooted.{$DOMAIN} {
+	# Authelia answers for every request. Unless it agrees, rooted never sees the request.
+	forward_auth authelia:9091 {
+		uri /api/authz/forward-auth
+	}
+	# Caddy passes on live updates as they arrive, without further settings.
+	reverse_proxy rooted:3000
+}

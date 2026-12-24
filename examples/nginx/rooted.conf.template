@@ -1,0 +1,23 @@
+server {
+  listen 80;
+  server_name rooted.${DOMAIN};
+  return 301 https://$host$request_uri;
+}
+
+server {
+  listen 443 ssl;
+  server_name rooted.${DOMAIN};
+  ssl_certificate /etc/nginx/certificates/fullchain.pem;
+  ssl_certificate_key /etc/nginx/certificates/privkey.pem;
+
+  location / {
+    proxy_pass http://rooted:3000;
+    # rooted compares this with the page's address to refuse changes from other sites.
+    proxy_set_header Host $http_host;
+    # Pass on live updates as they arrive, instead of collecting them first.
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+  }
+}

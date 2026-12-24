@@ -1,0 +1,28 @@
+# The secrets come from .env, through compose.yaml.
+server:
+  address: tcp://:9091/
+
+authentication_backend:
+  file:
+    path: /config/users.yml
+
+access_control:
+  default_policy: deny
+  rules:
+    - domain: rooted.{{ env "DOMAIN" }}
+      # Use two_factor once you have set up a second factor and an email notifier.
+      policy: one_factor
+
+session:
+  cookies:
+    - domain: {{ env "DOMAIN" }}
+      authelia_url: https://auth.{{ env "DOMAIN" }}
+      default_redirection_url: https://rooted.{{ env "DOMAIN" }}
+
+storage:
+  local:
+    path: /data/db.sqlite3
+
+notifier:
+  filesystem:
+    filename: /data/notification.txt

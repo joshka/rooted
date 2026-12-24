@@ -173,6 +173,7 @@ them to anyone who can reach it.
 - [Development](docs/development.md)
 - [Deployment](docs/deployment.md)
 - [Sign-in](docs/sign-in.md)
+- [Reverse proxy examples](docs/reverse-proxy.md)
 - [Release](docs/release.md)
 - [Engineering Guidelines](docs/engineering-guidelines.md)
 

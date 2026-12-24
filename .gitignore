@@ -7,3 +7,5 @@
 /.env
 /.DS_Store
 coverage
+/examples/*/.env
+/examples/nginx/certificates

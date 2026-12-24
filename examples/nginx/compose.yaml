@@ -1,0 +1,35 @@
+# rooted behind Nginx, with rooted's own password. See docs/reverse-proxy.md.
+services:
+  nginx:
+    image: nginx:1-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./rooted.conf.template:/etc/nginx/templates/default.conf.template:ro
+      # Expects fullchain.pem and privkey.pem, the names that Certbot uses.
+      - ./certificates:/etc/nginx/certificates:ro
+    restart: unless-stopped
+
+  rooted:
+    image: ghcr.io/joshka/rooted:latest
+    # No `ports`, so the only way in is through Nginx.
+    environment:
+      ROOTED_PUBLIC_URL: https://rooted.${DOMAIN}
+      ROOTED_PASSWORD: ${ROOTED_PASSWORD:?set ROOTED_PASSWORD in .env}
+    volumes:
+      - rooted-data:/data
+      - /home:/scan:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  rooted-data:
