@@ -7,9 +7,11 @@
 mod file;
 
 use std::env;
+use std::error::Error;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 use anyhow::{Context, anyhow, bail};
 use chrono::TimeDelta;
@@ -17,6 +19,8 @@ use chrono_tz::Tz;
 use serde::Serialize;
 use tracing::warn;
 
+use crate::db::StorageRules;
+use crate::db::retention::Retention;
 use crate::scanner::ScanRules;
 use crate::scanner::exclusions::{DEFAULT_EXCLUSIONS, Exclusions};
 use crate::scanner::mounts::{SkippedMounts, read_mounts};
@@ -77,6 +81,8 @@ pub struct Config {
     pub static_dir: Option<PathBuf>,
     /// The time zone schedules are read in.
     pub time_zone: Tz,
+    /// Which files and scans are kept in the database.
+    pub storage_rules: StorageRules,
 }
 
 impl Config {
@@ -133,6 +139,7 @@ impl Config {
             bind_addr,
             static_dir,
             time_zone,
+            storage_rules: storage_rules(&set)?,
         })
     }
 
@@ -325,5 +332,35 @@ pub fn parse_scan_rules(
         exclusions,
         cross_filesystems,
         speed: Speed::Normal,
+    })
+}
+
+/// Interpret the storage settings, using the default for each one that `set` does not have.
+fn storage_rules(set: impl Fn(&str) -> Option<String>) -> anyhow::Result<StorageRules> {
+    fn number<T>(name: &str, value: Option<String>, default: T) -> anyhow::Result<T>
+    where
+        T: FromStr,
+        T::Err: Error + Send + Sync + 'static,
+    {
+        let Some(value) = value else {
+            return Ok(default);
+        };
+        value
+            .trim()
+            .parse()
+            .with_context(|| format!("parse {name}={value}"))
+    }
+    let defaults = StorageRules::default();
+    let [small, all, weekly] = [
+        "ROOTED_SMALL_FILE_BYTES",
+        "ROOTED_KEEP_ALL_DAYS",
+        "ROOTED_KEEP_WEEKLY_DAYS",
+    ];
+    Ok(StorageRules {
+        small_file_bytes: number(small, set(small), defaults.small_file_bytes)?,
+        retention: Retention {
+            keep_all_days: number(all, set(all), defaults.retention.keep_all_days)?,
+            keep_weekly_days: number(weekly, set(weekly), defaults.retention.keep_weekly_days)?,
+        },
     })
 }

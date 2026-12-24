@@ -3,7 +3,9 @@
 mod api;
 mod config;
 mod diff;
+mod disk;
 mod progress;
+mod retention;
 mod scan_merge;
 mod scanner;
 mod scanner_exclusions;
@@ -11,3 +13,4 @@ mod scanner_mounts;
 mod scanner_tree;
 mod scanner_walk;
 mod scheduler;
+mod storage;

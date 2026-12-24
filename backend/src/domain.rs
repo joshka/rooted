@@ -1,7 +1,7 @@
 //! Domain types shared across repository, API, scanner, and frontend integration layers.
 //!
-//! The application revolves around a small set of concepts: scans, stored filesystem entries,
-//! progress updates, and merged views that combine a running scan with the previous completed scan.
+//! The application revolves around a small set of concepts: scans, files and folders, progress
+//! updates, and merged views that combine a running scan with the previous completed scan.
 //! Keeping those concepts in one module makes API payloads and persistence records easy to line up.
 
 use chrono::{DateTime, Utc};
@@ -55,31 +55,6 @@ pub enum EntryType {
     Other,
 }
 
-impl EntryType {
-    /// Return the database representation for this entry type.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Root => "root",
-            Self::Directory => "directory",
-            Self::File => "file",
-            Self::Symlink => "symlink",
-            Self::Other => "other",
-        }
-    }
-
-    /// Parse a persisted entry type.
-    pub fn from_db(value: &str) -> Self {
-        match value {
-            "root" => Self::Root,
-            "directory" => Self::Directory,
-            "file" => Self::File,
-            "symlink" => Self::Symlink,
-            "other" => Self::Other,
-            _ => Self::File,
-        }
-    }
-}
-
 /// Freshness of a node in a merged running-scan view.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -99,25 +74,9 @@ pub struct Scan {
     pub completed_at: Option<DateTime<Utc>>,
     pub status: ScanStatus,
     pub label: Option<String>,
+    /// The completed scan before this one that is still kept.
     pub previous_scan_id: Option<i64>,
     pub error_message: Option<String>,
-}
-
-/// Persisted aggregate entry for a file or completed subtree.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Entry {
-    pub scan_id: i64,
-    pub path: String,
-    pub parent_path: Option<String>,
-    pub name: String,
-    pub entry_type: EntryType,
-    /// Disk space allocated to this entry and everything inside it.
-    pub size_bytes: u64,
-    /// Length of the contents, which is larger for sparse files and smaller for small ones.
-    pub apparent_size_bytes: u64,
-    pub file_count: u64,
-    pub child_count: u64,
-    pub modified_at: Option<DateTime<Utc>>,
 }
 
 /// Live counters for a running scan.
@@ -156,6 +115,20 @@ pub struct PathNode {
     pub modified_at: Option<DateTime<Utc>>,
     pub freshness: Freshness,
     pub source_scan_id: Option<i64>,
+}
+
+/// What a folder holds besides the children listed for it.
+///
+/// Files below the size threshold are not stored one by one. This covers them, so a folder's
+/// children and its small files add up to its total.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SmallFiles {
+    /// Number of entries, including symlinks and other names of hard-linked files.
+    pub count: u64,
+    pub size_bytes: u64,
+    pub apparent_size_bytes: u64,
+    /// Regular files, with hard links to the same file counted once.
+    pub file_count: u64,
 }
 
 /// Breadcrumb segment for path navigation.
@@ -209,6 +182,7 @@ pub struct OverviewResponse {
     pub root_path: String,
     pub summary: PathNode,
     pub children: Vec<PathNode>,
+    pub small_files: SmallFiles,
     pub comparison: Option<DiffSummary>,
     pub issues: Vec<ScanIssue>,
 }
@@ -221,6 +195,7 @@ pub struct PathResponse {
     pub breadcrumbs: Vec<Breadcrumb>,
     pub summary: PathNode,
     pub children: Vec<PathNode>,
+    pub small_files: SmallFiles,
     pub issues: Vec<ScanIssue>,
 }
 
@@ -231,6 +206,7 @@ pub struct TreemapResponse {
     pub path: String,
     pub summary: PathNode,
     pub children: Vec<PathNode>,
+    pub small_files: SmallFiles,
 }
 
 /// Scan progress endpoint payload.

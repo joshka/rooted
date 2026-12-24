@@ -29,6 +29,10 @@ pub struct Node {
     /// Number of direct children.
     pub child_count: u64,
     pub modified_at: Option<SystemTime>,
+    /// The child added last, or 0 for none. The root is nobody's child.
+    last_child: NodeId,
+    /// The child of the same folder added before this one, or 0 for none.
+    previous_sibling: NodeId,
 }
 
 /// What kind of entry a node is.
@@ -88,9 +92,12 @@ impl ScanTree {
             counted: Counted::default(),
             child_count: 0,
             modified_at: entry.modified_at,
+            last_child: 0,
+            previous_sibling: parent.map_or(0, |parent| self.nodes[parent].last_child),
         });
         if let Some(parent) = parent {
             self.nodes[parent].child_count += 1;
+            self.nodes[parent].last_child = id;
         }
         let counted = Counted {
             allocated_bytes: entry.allocated_bytes,
@@ -124,6 +131,14 @@ impl ScanTree {
     /// All nodes, parents first.
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
+    }
+
+    /// Direct children of a folder, in no particular order.
+    pub fn children(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        let present = |id: NodeId| (id != 0).then_some(id);
+        std::iter::successors(present(self.nodes[id].last_child), move |&id| {
+            present(self.nodes[id].previous_sibling)
+        })
     }
 
     /// Names from just below the root down to `id`.

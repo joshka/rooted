@@ -8,7 +8,7 @@ use tower::ServiceExt;
 
 use crate::app::{AppState, build_router};
 use crate::config::{Config, Root, parse_scan_rules};
-use crate::db::Repository;
+use crate::db::{Repository, StorageRules};
 use crate::scanner::run_scan;
 use crate::scheduler::Schedule;
 
@@ -34,6 +34,7 @@ async fn overview_endpoint_returns_json() {
         bind_addr: "127.0.0.1:0".into(),
         static_dir: None,
         time_zone: chrono_tz::Tz::UTC,
+        storage_rules: StorageRules::default(),
     };
     let state = Arc::new(AppState::new(config, Arc::clone(&repository)));
     let scan = repository

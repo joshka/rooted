@@ -1,84 +1,129 @@
-use tempfile::tempdir;
+use tempfile::{TempDir, tempdir};
 
+use super::disk::{Disk, LISTED, disk, scan, scan_tree};
 use crate::db::Repository;
-use crate::domain::{Entry, EntryType, Freshness, ScanProgress};
+use crate::domain::Freshness::{Fresh, Scanning, Stale};
+use crate::domain::{Freshness, OverviewResponse};
+
+struct Fixture {
+    repository: Repository,
+    _temp: TempDir,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let temp = tempdir().unwrap();
+        Self {
+            repository: Repository::open(&temp.path().join("rooted.db")).unwrap(),
+            _temp: temp,
+        }
+    }
+
+    /// Start a scan that has found `disk` so far and finished these branches.
+    fn running(&self, disk: &Disk, finished: &[&str], current_path: &str) -> i64 {
+        let id = self.repository.start_scan("/scan", None).unwrap().id;
+        let running = self.repository.running_scan(id).unwrap();
+        let mut found = running.write().unwrap();
+        found.tree = scan_tree(disk);
+        let branches: Vec<_> = found.tree.children(0).collect();
+        let name = |id: &usize| &*found.tree.nodes()[*id].name;
+        found.finished = branches
+            .into_iter()
+            .filter(|id| finished.contains(&name(id)))
+            .collect();
+        running.progress().unwrap().current_path = Some(current_path.into());
+        id
+    }
+
+    /// The names and freshness of what is directly in a folder now, with the folder's size.
+    fn now(&self, path: &str) -> (u64, Vec<(String, u64, Freshness)>) {
+        let detail = self.repository.path_detail("/scan", path, None).unwrap();
+        let sizes = detail.children.iter().map(|child| child.size_bytes);
+        let total = sizes.sum::<u64>() + detail.small_files.size_bytes;
+        assert_eq!(total, detail.summary.size_bytes);
+        let children = detail.children.into_iter();
+        let children = children.map(|child| (child.name, child.size_bytes, child.freshness));
+        (detail.summary.size_bytes, children.collect())
+    }
+}
 
 #[test]
-fn merged_children_prefers_current_entries_and_marks_stale_fallbacks() {
-    let temp = tempdir().unwrap();
-    let repo = Repository::open(&temp.path().join("rooted.db")).unwrap();
+fn a_running_scan_replaces_the_previous_one_branch_by_branch() {
+    let fixture = Fixture::new();
+    let before = disk(&[
+        ("a/deleted", 2 * LISTED),
+        ("a/kept", 3 * LISTED),
+        ("b/old", 20 * LISTED),
+        ("c/old", 10 * LISTED),
+        ("file", 4 * LISTED),
+        ("small", 7),
+    ]);
+    scan(&fixture.repository, &before);
+    let found = disk(&[
+        ("a/kept", 6 * LISTED),
+        ("b/new", LISTED),
+        ("d/new", 2 * LISTED),
+        ("file", 5 * LISTED),
+    ]);
+    let id = fixture.running(&found, &["a"], "/scan/b/inside");
 
-    let first = repo.start_scan("/scan", Some("first".into())).unwrap();
-    repo.save_entries(&[Entry {
-        scan_id: first.id,
-        path: "/scan".into(),
-        parent_path: Some("/".into()),
-        name: "scan".into(),
-        entry_type: EntryType::Root,
-        size_bytes: 30,
-        apparent_size_bytes: 30,
-        file_count: 2,
-        child_count: 2,
-        modified_at: None,
-    }])
-    .unwrap();
-    repo.save_entries(&[Entry {
-        scan_id: first.id,
-        path: "/scan/a".into(),
-        parent_path: Some("/scan".into()),
-        name: "a".into(),
-        entry_type: EntryType::Directory,
-        size_bytes: 10,
-        apparent_size_bytes: 10,
-        file_count: 1,
-        child_count: 1,
-        modified_at: None,
-    }])
-    .unwrap();
-    repo.save_entries(&[Entry {
-        scan_id: first.id,
-        path: "/scan/b".into(),
-        parent_path: Some("/scan".into()),
-        name: "b".into(),
-        entry_type: EntryType::Directory,
-        size_bytes: 20,
-        apparent_size_bytes: 20,
-        file_count: 1,
-        child_count: 1,
-        modified_at: None,
-    }])
-    .unwrap();
-    repo.complete_scan(first.id).unwrap();
+    let expected = vec![
+        ("b".into(), 20 * LISTED, Scanning),
+        ("c".into(), 10 * LISTED, Stale),
+        ("a".into(), 6 * LISTED, Fresh),
+        ("file".into(), 4 * LISTED, Stale),
+        ("d".into(), 2 * LISTED, Scanning),
+    ];
+    assert_eq!(fixture.now("/scan"), (42 * LISTED + 7, expected));
+    let kept = vec![("kept".into(), 6 * LISTED, Fresh)];
+    assert_eq!(fixture.now("/scan/a"), (6 * LISTED, kept));
+    let old = vec![("old".into(), 20 * LISTED, Stale)];
+    assert_eq!(fixture.now("/scan/b"), (20 * LISTED, old));
 
-    let second = repo.start_scan("/scan", Some("second".into())).unwrap();
-    repo.save_entries(&[Entry {
-        scan_id: second.id,
-        path: "/scan/a".into(),
-        parent_path: Some("/scan".into()),
-        name: "a".into(),
-        entry_type: EntryType::Directory,
-        size_bytes: 15,
-        apparent_size_bytes: 15,
-        file_count: 1,
-        child_count: 1,
-        modified_at: None,
-    }])
-    .unwrap();
-    repo.update_progress(&ScanProgress {
-        scan_id: second.id,
-        current_path: Some("/scan/a/file.txt".into()),
-        files_processed: 1,
-        dirs_processed: 1,
-        bytes_observed: 15,
-        updated_at: chrono::Utc::now(),
-    })
-    .unwrap();
+    // Once it completes, only what it found is listed.
+    fixture
+        .repository
+        .complete_scan(id, &Default::default())
+        .unwrap();
+    let expected = vec![
+        ("a".into(), 6 * LISTED, Fresh),
+        ("file".into(), 5 * LISTED, Fresh),
+        ("d".into(), 2 * LISTED, Fresh),
+        ("b".into(), LISTED, Fresh),
+    ];
+    assert_eq!(fixture.now("/scan"), (14 * LISTED, expected));
+}
 
-    let overview = repo.overview("/scan", None).unwrap();
-    assert_eq!(overview.summary.size_bytes, 35);
-    assert_eq!(overview.children.len(), 2);
-    assert_eq!(overview.children[0].path, "/scan/b");
-    assert_eq!(overview.children[0].freshness, Freshness::Stale);
-    assert_eq!(overview.children[1].path, "/scan/a");
-    assert_eq!(overview.children[1].freshness, Freshness::Fresh);
+#[test]
+fn a_first_scan_fills_in_as_it_goes() {
+    let fixture = Fixture::new();
+    let id = fixture.repository.start_scan("/scan", None).unwrap().id;
+    let empty: OverviewResponse = fixture.repository.overview("/scan", None).unwrap();
+    assert_eq!(empty.summary.freshness, Freshness::Unknown);
+    fixture.repository.fail_scan(id, "stopped").unwrap();
+
+    let found = disk(&[("a/x", LISTED), ("b/y", 2 * LISTED), ("z", 5)]);
+    fixture.running(&found, &["a"], "/scan/b");
+    let expected = vec![
+        ("b".into(), 2 * LISTED, Scanning),
+        ("a".into(), LISTED, Fresh),
+    ];
+    assert_eq!(fixture.now("/scan"), (3 * LISTED + 5, expected));
+}
+
+#[test]
+fn a_failed_scan_shows_the_previous_one() {
+    let fixture = Fixture::new();
+    scan(&fixture.repository, &disk(&[("a/x", LISTED)]));
+    let id = fixture.running(&disk(&[("b/y", LISTED)]), &["b"], "/scan/b");
+    fixture.repository.fail_scan(id, "stopped").unwrap();
+
+    let shown = |scan_id| {
+        let overview = fixture.repository.overview("/scan", scan_id).unwrap();
+        let children = overview.children.into_iter();
+        let children = children.map(|child| (child.name, child.freshness));
+        children.collect::<Vec<_>>()
+    };
+    assert_eq!(shown(None), [("a".into(), Fresh)]);
+    assert_eq!(shown(Some(id)), [("a".into(), Stale)]);
 }

@@ -77,6 +77,9 @@ Do not expose the app directly to the internet without protection.
 - `ROOTED_CROSS_FILESYSTEMS`
 - `ROOTED_SCAN_EXCLUDE`
 - `ROOTED_CONFIG`
+- `ROOTED_SMALL_FILE_BYTES`
+- `ROOTED_KEEP_ALL_DAYS`
+- `ROOTED_KEEP_WEEKLY_DAYS`
 
 ## What a Scan Covers
 

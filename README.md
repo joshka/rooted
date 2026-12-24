@@ -94,11 +94,10 @@ those names appearing in the UI means the repo-backed screenshot flow was not th
 - Visualization: Apache ECharts treemap
 - Deployment: one Docker container, one writable volume for data, one read-only mounted scan root
 
-The backend walks the disk in parallel and measures allocated space, counting hard links once. It
-saves each folder directly below the root as soon as it has been scanned. While a rescan is running,
-query endpoints merge fresh rows from the new scan with stale rows from the previous completed scan.
+The backend walks the disk in parallel and measures allocated space, counting hard links once. While
+a rescan is running, each top-level folder it has finished replaces the one from the previous scan.
 That is how the UI can show partial results without pretending to be a continuous filesystem
-watcher.
+watcher. The database stores only what changed between scans.
 
 ## Local Development
 
@@ -140,6 +139,10 @@ Key environment variables:
   a root
 - `ROOTED_SCAN_EXCLUDE`: comma-separated names or patterns to leave out, by default the usual snapshot
   folders
+- `ROOTED_SMALL_FILE_BYTES`: files below this size are stored as one figure per folder, by default
+  1 MiB
+- `ROOTED_KEEP_ALL_DAYS`, `ROOTED_KEEP_WEEKLY_DAYS`: how long every scan is kept, by default 30 days,
+  and how long one a week is kept, by default 365
 
 See [`docs/deployment.md`](docs/deployment.md) for deployment details.
 
