@@ -17,6 +17,11 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # vue-tsc loads typescript/lib/tsc, which TypeScript 7 does not export.
+      # Remove this once vue-tsc supports TypeScript 7.
+      - dependency-name: typescript
+        versions: [">=7"]
     groups:
       frontend:
         patterns: ["*"]
