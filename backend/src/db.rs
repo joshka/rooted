@@ -5,6 +5,7 @@
 //! - [`save`] stores a finished scan as the changes since the previous one,
 //! - [`items`] reads files and folders back as they were at any scan,
 //! - [`view`] combines the running and saved scans into what a root looks like,
+//! - [`changes`] names what grew or shrank between two scans,
 //! - [`tree`] builds the nested response for the treemap,
 //! - [`retention`] removes old scans,
 //! - this module keeps the scan records and builds the API responses.
@@ -12,6 +13,7 @@
 //! One connection writes. Queries use their own connections, each inside a read transaction, so
 //! they see one consistent state and are never blocked by a scan being saved.
 
+mod changes;
 mod items;
 pub mod retention;
 pub mod running;

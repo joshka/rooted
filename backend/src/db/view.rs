@@ -46,6 +46,9 @@ pub struct Running<'a> {
 #[derive(Clone, Debug)]
 pub struct ViewNode {
     pub node: PathNode,
+    /// The scan in which it, or anything inside it, last changed. `None` if that is not known,
+    /// because it comes from a running scan.
+    pub changed_in: Option<i64>,
     place: Place,
 }
 
@@ -228,6 +231,7 @@ impl View<'_> {
         };
         ViewNode {
             node: path_node(path, name, &state_of(node), freshness, running.scan_id),
+            changed_in: None,
             place: Place::Found(id),
         }
     }
@@ -284,6 +288,7 @@ impl View<'_> {
         let scan_id = self.saved_scan.unwrap_or_default();
         ViewNode {
             node: path_node(path, item.name, &item.state, freshness, scan_id),
+            changed_in: Some(item.changed_in),
             place: Place::Saved(item.id),
         }
     }

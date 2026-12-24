@@ -196,6 +196,10 @@ fn benchmark_tree() {
         }
     };
     time("saved");
+    let started = Instant::now();
+    let changes = repository.changes("/scan", "/scan", None, Some(first));
+    let changes = changes.unwrap().unwrap().changes.len();
+    println!("listed {changes} changes in {:.2?}", started.elapsed());
     let id = repository.start_scan("/scan", None).unwrap().id;
     let running = repository.running_scan(id).unwrap();
     let mut found = running.write().unwrap();

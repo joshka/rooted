@@ -1,7 +1,8 @@
 //! Reading stored files and folders as they were at a scan.
 //!
 //! Each item has a row only for the scans in which it changed, so its state at any scan is its
-//! latest row at or before that scan.
+//! latest row at or before that scan. A folder also has a row whenever something inside it changed,
+//! even if its own figures came out the same.
 
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -82,6 +83,8 @@ pub struct Item {
     pub id: ItemId,
     pub name: String,
     pub state: State,
+    /// The scan in which it last changed. For a folder, that includes anything inside it.
+    pub changed_in: i64,
 }
 
 /// Find an item by name, including one that has been removed by then.
@@ -124,5 +127,6 @@ fn read_item(row: &Row<'_>) -> rusqlite::Result<Item> {
         id: row.get("id")?,
         name: row.get("name")?,
         state: State::read(row)?,
+        changed_in: row.get("scan_id")?,
     })
 }
