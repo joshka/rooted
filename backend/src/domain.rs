@@ -15,6 +15,7 @@ pub enum ScanStatus {
     Completed,
     Failed,
     Abandoned,
+    Cancelled,
 }
 
 impl ScanStatus {
@@ -25,6 +26,7 @@ impl ScanStatus {
             Self::Completed => "completed",
             Self::Failed => "failed",
             Self::Abandoned => "abandoned",
+            Self::Cancelled => "cancelled",
         }
     }
 
@@ -35,6 +37,7 @@ impl ScanStatus {
             "completed" => Self::Completed,
             "failed" => Self::Failed,
             "abandoned" => Self::Abandoned,
+            "cancelled" => Self::Cancelled,
             _ => Self::Failed,
         }
     }

@@ -10,6 +10,7 @@
 //! has been found, that branch is saved, and query-time merge logic prefers it over the previous
 //! completed scan. The root's own row is saved last.
 
+pub mod cancel;
 pub mod exclusions;
 pub mod mounts;
 pub mod tree;
@@ -23,6 +24,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use tracing::{error, info, warn};
 
+use self::cancel::{CancelFlag, Cancelled, RunningScans};
 use self::exclusions::Exclusions;
 use self::mounts::{SkippedMounts, read_mounts};
 use self::tree::{Counted, NodeId, NodeKind, ScanTree};
@@ -49,14 +51,23 @@ pub struct ScanRules {
 }
 
 /// Run one scan to completion on a blocking thread.
+///
+/// A scan that is asked to stop is recorded as cancelled and its results are thrown away.
 pub fn run_scan(
     repository: Arc<Repository>,
     scan_id: i64,
     root_path: PathBuf,
     rules: ScanRules,
+    cancel: CancelFlag,
 ) -> anyhow::Result<()> {
-    match scan_and_save(&repository, scan_id, &root_path, rules) {
-        Ok(()) => repository.complete_scan(scan_id),
+    let result = scan_and_save(&repository, scan_id, &root_path, rules, &cancel)
+        .and_then(|()| cancel.finish(|| repository.complete_scan(scan_id)));
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) if error.is::<Cancelled>() => {
+            info!("scan {scan_id} was cancelled");
+            repository.cancel_scan(scan_id)
+        }
         Err(error) => {
             repository.fail_scan(scan_id, &format!("{error:#}"))?;
             Err(error)
@@ -70,7 +81,9 @@ fn scan_and_save(
     scan_id: i64,
     root: &Path,
     rules: ScanRules,
+    cancel: &CancelFlag,
 ) -> anyhow::Result<()> {
+    cancel.check()?;
     let started = Instant::now();
     let events = walk(
         root,
@@ -78,9 +91,11 @@ fn scan_and_save(
             mounts: SkippedMounts::choose(&read_mounts()?, root, rules.cross_filesystems),
             exclusions: rules.exclusions,
         },
-    )?;
+    )?
+    .cancel_with(cancel.clone());
     let mut tree = ScanTree::default();
     let mut results = Results::new(repository, scan_id, root);
+    results.cancel = cancel.clone();
     let mut progress = Progress::new(repository, scan_id, root);
 
     for event in events {
@@ -183,6 +198,8 @@ pub struct Results<'a> {
     /// file's size there.
     saved: Vec<Option<(Counted, u64)>>,
     saved_at: Instant,
+    /// Checked between batches, so that saving a large tree can be stopped.
+    pub cancel: CancelFlag,
 }
 
 impl<'a> Results<'a> {
@@ -194,6 +211,7 @@ impl<'a> Results<'a> {
             finished: HashSet::new(),
             saved: Vec::new(),
             saved_at: Instant::now(),
+            cancel: CancelFlag::default(),
         }
     }
 
@@ -227,6 +245,7 @@ impl<'a> Results<'a> {
             self.saved[id] = figures;
             batch.push(self.entry(tree, id));
             if batch.len() == SAVE_BATCH {
+                self.cancel.check()?;
                 self.repository.save_entries(&batch)?;
                 batch.clear();
             }
@@ -273,19 +292,26 @@ fn lossy(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// Spawn a scan on Tokio's blocking pool and log the terminal error.
-pub async fn spawn_scan(
+/// Run a scan on Tokio's blocking pool and log the terminal error.
+pub fn spawn_scan(
     repository: Arc<Repository>,
+    running: Arc<RunningScans>,
     scan_id: i64,
     root_path: PathBuf,
     rules: ScanRules,
 ) {
+    // Registered before returning, so the scan can be cancelled as soon as it has an ID.
+    let cancel = running.add(scan_id);
     let display_path = root_path.display().to_string();
-    let join_result =
-        tokio::task::spawn_blocking(move || run_scan(repository, scan_id, root_path, rules)).await;
-    match join_result {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => error!("scan {scan_id} for {display_path} failed: {error:#}"),
-        Err(error) => error!("scan task {scan_id} for {display_path} panicked: {error}"),
-    }
+    let task = tokio::task::spawn_blocking(move || {
+        run_scan(repository, scan_id, root_path, rules, cancel)
+    });
+    tokio::spawn(async move {
+        match task.await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => error!("scan {scan_id} for {display_path} failed: {error:#}"),
+            Err(error) => error!("scan task {scan_id} for {display_path} panicked: {error}"),
+        }
+        running.remove(scan_id);
+    });
 }

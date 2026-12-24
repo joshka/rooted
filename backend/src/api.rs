@@ -93,10 +93,29 @@ pub async fn run_scan(
     let repository = Arc::clone(&state.repository);
     let path = std::path::PathBuf::from(root_path);
     let scan_id = response.scan.id;
-    tokio::spawn(async move {
-        scanner::spawn_scan(repository, scan_id, path, rules).await;
-    });
+    scanner::spawn_scan(repository, Arc::clone(&state.running), scan_id, path, rules);
     Ok(Json(serde_json::json!(response)))
+}
+
+/// Ask a running scan to stop.
+pub async fn cancel_scan(
+    State(state): State<Arc<AppState>>,
+    Path(scan_id): Path<i64>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
+    let scan = state
+        .repository
+        .get_scan(scan_id)
+        .map_err(ApiError::from)?
+        .ok_or_else(|| ApiError::not_found(format!("scan {scan_id} was not found")))?;
+    if !state.running.cancel(scan_id) {
+        return Err(ApiError::conflict(format!(
+            "scan {scan_id} is no longer running"
+        )));
+    }
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({ "scan": scan })),
+    ))
 }
 
 /// Return live progress for the effective scan context.

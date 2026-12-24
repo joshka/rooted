@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use tokio::net::TcpListener;
+use tokio::signal::unix::{SignalKind, signal};
 use tracing::info;
 
 use crate::app::AppState;
@@ -40,6 +41,7 @@ async fn main() -> anyhow::Result<()> {
 
     state.spawn_scheduler();
 
+    let running = Arc::clone(&state.running);
     let router = app::build_router(state)?;
     let addr: SocketAddr = config
         .bind_addr
@@ -48,7 +50,28 @@ async fn main() -> anyhow::Result<()> {
     let listener = TcpListener::bind(addr).await.context("bind listener")?;
 
     info!("serving rooted on http://{}", addr);
-    axum::serve(listener, router).await.context("run server")
+    let shutdown = shutdown_signal().context("listen for shutdown signals")?;
+    // The runtime then waits for the scan threads to record that they stopped.
+    axum::serve(listener, router)
+        .with_graceful_shutdown(async move {
+            shutdown.await;
+            info!("shutting down");
+            running.stop_all();
+        })
+        .await
+        .context("run server")
+}
+
+/// Resolve on `SIGTERM`, which `docker stop` sends, or Ctrl-C.
+fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+    })
 }
 
 /// Install a small tracing setup suited to both local development and container deployment.

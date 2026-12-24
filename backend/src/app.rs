@@ -12,7 +12,7 @@ use crate::api;
 use crate::config::{Config, Root};
 use crate::db::Repository;
 use crate::frontend;
-use crate::scanner;
+use crate::scanner::{self, cancel::RunningScans};
 
 /// Shared application state used by handlers and background jobs.
 pub struct AppState {
@@ -20,12 +20,18 @@ pub struct AppState {
     pub config: Config,
     /// SQLite-backed repository used by both API handlers and the scanner.
     pub repository: Arc<Repository>,
+    /// Scans in progress.
+    pub running: Arc<RunningScans>,
 }
 
 impl AppState {
     /// Create a new shared state container.
     pub fn new(config: Config, repository: Arc<Repository>) -> Self {
-        Self { config, repository }
+        Self {
+            config,
+            repository,
+            running: Arc::default(),
+        }
     }
 
     /// Convert an optional API root override into a validated configured root path string.
@@ -81,9 +87,8 @@ impl AppState {
                         Ok(scan) => {
                             info!("starting scheduled scan {} for {}", scan.id, root.display());
                             let repository = Arc::clone(&state.repository);
-                            tokio::spawn(async move {
-                                scanner::spawn_scan(repository, scan.id, root, rules).await;
-                            });
+                            let running = Arc::clone(&state.running);
+                            scanner::spawn_scan(repository, running, scan.id, root, rules);
                         }
                         Err(error) => error!(
                             "unable to start scheduled scan for {}: {error:#}",
@@ -101,6 +106,7 @@ pub fn build_router(state: Arc<AppState>) -> anyhow::Result<Router> {
     let router = Router::new()
         .route("/api/scans", get(api::list_scans))
         .route("/api/scans/run", post(api::run_scan))
+        .route("/api/scans/{id}/cancel", post(api::cancel_scan))
         .route("/api/scans/{id}/progress", get(api::progress))
         .route("/api/overview", get(api::overview))
         .route("/api/path", get(api::path_detail))

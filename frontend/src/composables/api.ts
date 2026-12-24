@@ -1,4 +1,4 @@
-export type ScanStatus = 'running' | 'completed' | 'failed' | 'abandoned';
+export type ScanStatus = 'running' | 'completed' | 'failed' | 'abandoned' | 'cancelled';
 export type Freshness = 'fresh' | 'stale' | 'scanning' | 'unknown';
 export type EntryType = 'root' | 'directory' | 'file' | 'symlink' | 'other';
 

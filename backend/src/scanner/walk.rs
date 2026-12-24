@@ -12,13 +12,18 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, anyhow};
 use dua_core::{Entry, MultiWalk, Options, Order, RootEvent};
 
+use super::cancel::{CancelFlag, Cancelled};
 use super::exclusions::Exclusions;
 use super::mounts::SkippedMounts;
+
+/// How often a walk that is waiting for the disk looks for a request to stop.
+const CANCEL_POLL: Duration = Duration::from_millis(100);
 
 /// Identifies a folder within one walk. The scan root is always [`ROOT`].
 pub type DirectoryId = usize;
@@ -135,6 +140,7 @@ pub fn walk(root: &Path, rules: WalkRules) -> anyhow::Result<Walk> {
         rules,
         branches: HashMap::new(),
         ready,
+        cancel: CancelFlag::default(),
         failed: false,
     })
 }
@@ -147,6 +153,7 @@ pub struct Walk {
     /// The folder each unfinished `dua-core` root stands for.
     branches: HashMap<usize, DirectoryId>,
     ready: VecDeque<WalkEvent>,
+    cancel: CancelFlag,
     failed: bool,
 }
 
@@ -155,13 +162,19 @@ impl Iterator for Walk {
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
+            if !self.failed && self.cancel.is_cancelled() {
+                self.failed = true;
+                self.ready.clear();
+                return Some(Err(Cancelled.into()));
+            }
             if let Some(event) = self.ready.pop_front() {
                 return Some(Ok(event));
             }
             if self.failed {
                 return None;
             }
-            match self.walk.recv(None) {
+            match self.walk.recv(Some(CANCEL_POLL)) {
+                Err(RecvTimeoutError::Timeout) => {}
                 Ok(Some((branch, RootEvent::Entries(entries)))) => {
                     for entry in entries {
                         self.receive(branch, entry);
@@ -187,6 +200,12 @@ impl Iterator for Walk {
 }
 
 impl Walk {
+    /// End the walk with [`Cancelled`] once `cancel` is set.
+    pub fn cancel_with(mut self, cancel: CancelFlag) -> Self {
+        self.cancel = cancel;
+        self
+    }
+
     /// Translate one `dua-core` result into zero, one or two events.
     fn receive(&mut self, branch: usize, entry: Result<Entry, dua_core::Error>) {
         let entry = match entry {

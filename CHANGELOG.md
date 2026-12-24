@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Cancel a running scan with `POST /api/scans/{id}/cancel`. Stopping the server cancels scans too.
 - Name roots and give each its own rules in a TOML file set by `ROOTED_CONFIG`.
 - Refuse roots that would count each other's files. A root that is missing at startup no longer
   stops the others.
