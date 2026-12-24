@@ -7,18 +7,21 @@ import { getTree } from './api';
 
 const REFRESH_INTERVAL_MS = 1000;
 
-/** Loads the folder described by `query`, and keeps it up to date while a scan runs. */
+/** Loads the folder described by `query`. Call `refresh` when its contents may have changed. */
 export function useTree(query: () => TreeQuery) {
   const tree = shallowRef<TreeResponse | null>(null);
   const error = ref<string | null>(null);
   const tones = useTones();
 
   let latestRequest = 0;
+  let isLoading = false;
+  let startedAt = 0;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
   async function load(isRefresh = false) {
-    clearTimeout(refreshTimer);
     latestRequest += 1;
+    isLoading = true;
+    startedAt = Date.now();
     const request = latestRequest;
     const wanted = query();
     try {
@@ -37,9 +40,17 @@ export function useTree(query: () => TreeQuery) {
       // A failed refresh leaves the last figures in place, and the next one may succeed.
       if (!isRefresh) error.value = value instanceof Error ? value.message : String(value);
     }
-    if (tree.value?.running_scan && !wanted.scanId) {
-      refreshTimer = setTimeout(() => load(true), REFRESH_INTERVAL_MS);
-    }
+    isLoading = false;
+  }
+
+  /** Load the same folder again soon. Any number of calls lead to at most one request a second. */
+  function refresh() {
+    if (refreshTimer !== undefined) return;
+    refreshTimer = setTimeout(async () => {
+      refreshTimer = undefined;
+      if (isLoading) refresh();
+      else await load(true);
+    }, Math.max(0, startedAt + REFRESH_INTERVAL_MS - Date.now()));
   }
 
   watch(query, () => load(), { immediate: true, deep: true });
@@ -48,7 +59,7 @@ export function useTree(query: () => TreeQuery) {
     clearTimeout(refreshTimer);
   });
 
-  return { tree, error, reload: () => load(), toneOf: tones.toneOf };
+  return { tree, error, refresh, toneOf: tones.toneOf };
 }
 
 /** Gives each top-level folder a colour, which it keeps as sizes change and folders are opened. */

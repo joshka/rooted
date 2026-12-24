@@ -5,6 +5,7 @@ mod changes;
 mod config;
 mod diff;
 mod disk;
+mod live;
 mod progress;
 mod retention;
 mod scan_merge;

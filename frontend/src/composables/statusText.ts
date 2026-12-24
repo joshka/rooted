@@ -1,0 +1,36 @@
+import type { Scan, Status } from './api';
+import { formatAgo, formatBytes } from './format';
+
+/** What the treemap is showing, in a few words. */
+export function statusText(status: Status | null, scan: Scan | null, now = Date.now()): string {
+  if (status?.running_scan) {
+    return status.estimated_percent === null ? 'Scanning' : `Scanning, ${status.estimated_percent}%`;
+  }
+  if (status?.queued) return 'Waiting for another scan to finish';
+  return scan?.completed_at ? `Updated ${formatAgo(scan.completed_at, now)}` : 'Not scanned yet';
+}
+
+/** More about a scan that is running or went wrong, or null if there is nothing to say. */
+export function statusDetail(status: Status | null): string | null {
+  if (status?.running_scan) {
+    const { progress } = status;
+    if (!progress) return null;
+    const items = (progress.files_processed + progress.dirs_processed).toLocaleString('en');
+    const reading = progress.current_path ? `, reading ${progress.current_path}` : '';
+    return `${items} items, ${formatBytes(progress.bytes_observed)} so far${reading}`;
+  }
+  const failed = status?.failed_scan;
+  if (!failed) return null;
+  if (failed.status === 'abandoned') return 'The last scan was interrupted';
+  return failed.error_message ? `The last scan failed: ${failed.error_message}` : 'The last scan failed';
+}
+
+/** What a screen reader should say about a change, or null for the many that do not matter. */
+export function announcement(before: Status | null, after: Status | null): string | null {
+  if (!before || !after || before.root_path !== after.root_path) return null;
+  const [was, is] = [before.running_scan?.id, after.running_scan?.id];
+  if (was === is) return null;
+  if (is !== undefined) return 'Scan started';
+  if (after.failed_scan?.id === was) return 'Scan failed';
+  return after.completed_scan?.id === was ? 'Scan finished' : 'Scan stopped';
+}

@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watchEffect } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import DescriptionLine from '../components/DescriptionLine.vue';
 import FolderPath from '../components/FolderPath.vue';
 import RootSelector from '../components/RootSelector.vue';
+import ScanButton from '../components/ScanButton.vue';
 import SignOutButton from '../components/SignOutButton.vue';
 import TreeMap from '../components/TreeMap.vue';
-import { listScans, runScan } from '../composables/api';
+import { listScans } from '../composables/api';
+import { announcement } from '../composables/statusText';
+import { useStatus } from '../composables/useStatus';
 import { useTree } from '../composables/useTree';
 import type { Box, Target } from '../tree/layout';
 
@@ -21,11 +24,21 @@ function inAddress(name: string): string | undefined {
 }
 
 const scanId = computed(() => inAddress('scan_id'));
-const { tree, error, reload, toneOf } = useTree(() => ({
+const { tree, error, refresh, toneOf } = useTree(() => ({
   rootPath: inAddress('root_path'),
   path: inAddress('path'),
   scanId: scanId.value,
 }));
+
+const status = useStatus(() => tree.value?.root_path);
+const announced = ref('');
+watch(status, (after, before) => {
+  announced.value = announcement(before, after) ?? announced.value;
+  // Old scans do not change, so there is nothing to refresh.
+  if (!after || !tree.value || scanId.value) return;
+  const isOutdated = tree.value.running_scan || tree.value.scan?.id !== after.completed_scan?.id;
+  if (after.running_scan || isOutdated) refresh();
+});
 
 const roots = ref<string[]>([]);
 const scanError = ref<string | null>(null);
@@ -69,16 +82,6 @@ function goUp(event: KeyboardEvent) {
   event.preventDefault();
 }
 
-async function startScan() {
-  scanError.value = null;
-  try {
-    await runScan(tree.value?.root_path);
-  } catch (value) {
-    scanError.value = value instanceof Error ? value.message : String(value);
-  }
-  await reload();
-}
-
 onMounted(async () => {
   window.addEventListener('keydown', goUp);
   // The list only matters when there are several roots, so the screen works without it.
@@ -108,7 +111,7 @@ watchEffect(() => {
         />
         <RouterLink v-if="scanId" :to="{ query: { ...route.query, scan_id: undefined } }">Latest</RouterLink>
         <RouterLink to="/scans">Scans</RouterLink>
-        <button :disabled="!tree || !!tree.running_scan" @click="startScan">Scan now</button>
+        <ScanButton :status="status" @error="scanError = $event" />
         <SignOutButton />
       </div>
     </header>
@@ -123,15 +126,17 @@ watchEffect(() => {
         :node="tree.node"
         :from="from"
         :tone-of="(path) => toneOf(tree!.root_path, path)"
+        :is-live="!!status?.running_scan && !scanId"
         @open="open"
         @describe="described = $event"
       >
         <template v-if="!tree.scan" #empty>
-          {{ tree.running_scan ? 'Scanning. Folders appear here as they finish.' : 'Nothing has been scanned yet.' }}
+          {{ tree.running_scan || status?.running_scan ? 'Scanning. Folders appear here as they finish.' : 'Nothing has been scanned yet.' }}
         </template>
       </TreeMap>
-      <DescriptionLine :tree="tree" :box="described" :is-old-scan="!!scanId" />
+      <DescriptionLine :tree="tree" :status="status" :box="described" :is-old-scan="!!scanId" />
     </template>
     <p v-else class="loading">Loading…</p>
+    <p class="visually-hidden" role="status">{{ announced }}</p>
   </main>
 </template>

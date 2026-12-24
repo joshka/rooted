@@ -146,6 +146,8 @@ pub fn build_router(state: Arc<AppState>, auth: Arc<Auth>) -> anyhow::Result<Rou
         .route("/api/scans/run", post(api::run_scan))
         .route("/api/scans/{id}/cancel", post(api::cancel_scan))
         .route("/api/scans/{id}/progress", get(api::progress))
+        .route("/api/status", get(api::status))
+        .route("/api/events", get(api::events))
         .route("/api/overview", get(api::overview))
         .route("/api/path", get(api::path_detail))
         .route("/api/tree", get(api::tree))

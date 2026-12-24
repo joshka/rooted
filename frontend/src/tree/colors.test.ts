@@ -17,9 +17,11 @@ function contrastWithWhite(color: string): number {
 
 test('white text meets WCAG AA on every tile and folder colour', () => {
   for (let tone = 0; tone < TONE_COUNT; tone += 1) {
-    expect(contrastWithWhite(folderColor(tone))).toBeGreaterThanOrEqual(4.5);
-    for (let index = 0; index < 12; index += 1) {
-      expect(contrastWithWhite(tileColor(tone, index)), tileColor(tone, index)).toBeGreaterThanOrEqual(4.5);
+    for (const isWaiting of [false, true]) {
+      const tiles = Array.from({ length: 12 }, (_, index) => tileColor(tone, index, isWaiting));
+      for (const color of [folderColor(tone, isWaiting), ...tiles]) {
+        expect(contrastWithWhite(color), color).toBeGreaterThanOrEqual(4.5);
+      }
     }
   }
 });

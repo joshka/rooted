@@ -23,7 +23,7 @@ const emit = defineEmits<{ open: [target: Target]; describe: [box: Box | null] }
       <TreeTile
         v-else
         :box="box"
-        :color="tileColor(toneOf(box.path), box.index)"
+        :color="tileColor(toneOf(box.path), box.index, box.isWaiting)"
         :data-path="box.kind === 'more' ? undefined : box.path"
         :style="position(box.rect)"
         @click="box.opens ? emit('open', box.opens) : emit('describe', box)"

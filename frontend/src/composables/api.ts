@@ -44,6 +44,30 @@ export interface TreeResponse {
   node: TreeNode;
 }
 
+export interface ScanProgress {
+  scan_id: number;
+  /** A folder being read at the moment. */
+  current_path: string | null;
+  files_processed: number;
+  dirs_processed: number;
+  bytes_observed: number;
+  updated_at: string;
+}
+
+/** What is happening to a root right now. */
+export interface Status {
+  root_path: string;
+  running_scan: Scan | null;
+  progress: ScanProgress | null;
+  /** From 0 to 99, or null on a first scan. */
+  estimated_percent: number | null;
+  /** Waiting for another root's scan to finish. */
+  queued: boolean;
+  completed_scan: Scan | null;
+  /** The newest scan that ended, if it failed or was interrupted. */
+  failed_scan: Scan | null;
+}
+
 export interface ScanListResponse {
   configured_roots: string[];
   scans: Scan[];
@@ -85,6 +109,16 @@ export async function runScan(rootPath?: string): Promise<RunScanResponse> {
     body: JSON.stringify({ root_path: rootPath }),
   });
   return readJson<RunScanResponse>(response);
+}
+
+/** Ask a scan to stop. It may take a moment, and may turn out to have finished already. */
+export async function cancelScan(scanId: number): Promise<void> {
+  const response = await fetchSignedIn(`/api/scans/${scanId}/cancel`, { method: 'POST' });
+  if (!response.ok && response.status !== 409) await readJson(response);
+}
+
+export function getStatus(rootPath: string): Promise<Status> {
+  return apiFetch<Status>(`/api/status?${new URLSearchParams({ root_path: rootPath })}`);
 }
 
 export interface TreeQuery {

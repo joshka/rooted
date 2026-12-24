@@ -34,7 +34,12 @@ Explicitly excluded:
 
 ## UX Model for Running Scans
 
-The UI uses four freshness states:
+One line under the treemap says what is on screen, such as "Updated 3 hours ago" or "Scanning, 40%".
+While a scan runs, folders it has not reached yet are greyer and show their previous sizes. On a first
+scan the treemap fills in as folders finish. If the last scan failed, the line says so and the last
+good one stays on screen.
+
+The API gives each item one of four freshness states:
 
 - `fresh`: the subtree has already been scanned in the current run
 - `stale`: the subtree is still coming from the previous completed scan

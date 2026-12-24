@@ -13,6 +13,8 @@ const props = defineProps<{
   /** Leave out this many of the largest items, to show the ones folded away. */
   from: number;
   toneOf: (path: string) => number;
+  /** Whether sizes are changing, in which case tiles glide to their new places. */
+  isLive: boolean;
 }>();
 const emit = defineEmits<{ open: [target: Target]; describe: [box: Box | null] }>();
 
@@ -72,6 +74,18 @@ watch(
   { flush: 'post', immediate: true },
 );
 
+// A tile can disappear while it has the focus, for example because it now counts as small.
+watch(
+  boxes,
+  () => {
+    const hadFocus = map.value?.contains(document.activeElement);
+    nextTick(() => {
+      if (hadFocus && !map.value?.contains(document.activeElement)) map.value?.focus({ preventScroll: true });
+    });
+  },
+  { flush: 'pre' },
+);
+
 function currentLayer() {
   return map.value?.querySelector('.tree-layer:not([inert])');
 }
@@ -116,6 +130,7 @@ function leave(layer: Element, done: () => void) {
   <div
     ref="map"
     class="tree-map"
+    :class="{ live: isLive }"
     role="region"
     tabindex="-1"
     :aria-label="`${node.name}, ${formatBytes(node.size_bytes)}`"
