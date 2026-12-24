@@ -22,7 +22,7 @@ COPY --from=backend-builder /app/target/release/rooted /usr/local/bin/rooted
 COPY --from=frontend-builder /app/frontend/dist /app/static
 ENV ROOTED_BIND_ADDR=0.0.0.0:3000
 ENV ROOTED_DATABASE_PATH=/data/rooted.db
-ENV ROOTED_SCAN_ROOTS=/scan
+ENV ROOTED_DEFAULT_SCAN_ROOTS=/scan
 ENV ROOTED_STATIC_DIR=/app/static
 VOLUME ["/data", "/scan"]
 EXPOSE 3000

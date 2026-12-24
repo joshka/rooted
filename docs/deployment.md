@@ -38,6 +38,7 @@ Do not expose the app directly to the internet without protection.
 - `ROOTED_SCAN_INTERVAL_SECONDS`
 - `ROOTED_CROSS_FILESYSTEMS`
 - `ROOTED_SCAN_EXCLUDE`
+- `ROOTED_CONFIG`
 
 ## What a Scan Covers
 
@@ -67,6 +68,40 @@ Nothing below one of these is reached either. A USB disk at `/run/media/ann/disk
 
 It defaults to the usual snapshot folders, `.snapshot,.snapshots,#snapshot,.zfs`. Setting it replaces
 that list, so repeat those names if you still want them left out.
+
+## Config File
+
+To name roots or give each one its own rules, set `ROOTED_CONFIG` to the path of a TOML file with one
+`[[root]]` section per folder:
+
+```toml
+[[root]]
+# Required. Letters, digits, `-` and `_`. Keep it when you rename or move the root.
+id = "media"
+# Shown to people. Defaults to the path.
+name = "Media"
+# Required. An absolute path, as seen inside the container.
+path = "/scan/media"
+# Optional. Replaces the default list of snapshot folders.
+exclude = [".snapshot", ".snapshots", "#snapshot", ".zfs", "*.part"]
+# Optional, false by default.
+cross_filesystems = false
+
+[[root]]
+id = "home"
+path = "/scan/home"
+```
+
+In a container, mount the file and name it, for example `./rooted.toml:/etc/rooted.toml:ro` with
+`ROOTED_CONFIG=/etc/rooted.toml`.
+
+The file replaces `ROOTED_SCAN_ROOTS`, `ROOTED_SCAN_EXCLUDE`, `ROOTED_CROSS_FILESYSTEMS` and
+`ROOTED_SCAN_INTERVAL_SECONDS`, so setting one of those as well stops startup. A mistake in the file
+also stops startup, with a message naming the line.
+
+With either method, a root may not be inside another root that would also count it. A separate disk
+mounted inside a root is fine unless the outer root crosses filesystems. A root that is missing at
+startup is logged and kept, and the other roots work as usual.
 
 ## Notes for Networked Devices
 

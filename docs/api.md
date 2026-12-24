@@ -10,7 +10,7 @@ Query parameters:
 
 Returns:
 
-- configured roots
+- configured roots, as paths in `configured_roots` and with `id`, `name` and `path` in `roots`
 - scan list ordered by newest first
 
 ## `POST /api/scans/run`

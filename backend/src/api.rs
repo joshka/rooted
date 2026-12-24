@@ -55,6 +55,7 @@ pub async fn list_scans(
         .map_err(ApiError::from)?;
     Ok(Json(serde_json::json!({
         "configured_roots": state.configured_roots(),
+        "roots": state.config.roots,
         "scans": scans,
     })))
 }
@@ -79,6 +80,12 @@ pub async fn run_scan(
         )));
     }
 
+    let rules = state
+        .config
+        .root(std::path::Path::new(&root_path))
+        .ok_or_else(|| ApiError::not_found(format!("{root_path} is not a configured root")))?
+        .rules
+        .clone();
     let response = state
         .repository
         .run_scan_response(&root_path, request.label.clone())
@@ -86,7 +93,6 @@ pub async fn run_scan(
     let repository = Arc::clone(&state.repository);
     let path = std::path::PathBuf::from(root_path);
     let scan_id = response.scan.id;
-    let rules = state.config.scan_rules.clone();
     tokio::spawn(async move {
         scanner::spawn_scan(repository, scan_id, path, rules).await;
     });
