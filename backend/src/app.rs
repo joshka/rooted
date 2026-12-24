@@ -11,6 +11,7 @@ use tower_http::trace::TraceLayer;
 use tracing::error;
 
 use crate::api;
+use crate::auth::{self, Auth};
 use crate::config::Config;
 use crate::db::Repository;
 use crate::frontend;
@@ -114,9 +115,13 @@ impl AppState {
 }
 
 /// Build the full Axum router, including API routes and frontend asset serving.
-pub fn build_router(state: Arc<AppState>) -> anyhow::Result<Router> {
-    let router = Router::new()
+///
+/// Everything needs a session when sign-in is on, except the routes in `public`.
+pub fn build_router(state: Arc<AppState>, auth: Arc<Auth>) -> anyhow::Result<Router> {
+    let public = Router::new()
         .route("/health", get(health::health))
+        .merge(auth::routes(Arc::clone(&auth)));
+    let private = Router::new()
         .route("/api/scans", get(api::list_scans))
         .route("/api/scans/run", post(api::run_scan))
         .route("/api/scans/{id}/cancel", post(api::cancel_scan))
@@ -128,8 +133,6 @@ pub fn build_router(state: Arc<AppState>) -> anyhow::Result<Router> {
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
 
-    Ok(frontend::attach_frontend(
-        router,
-        state.config.static_dir.clone(),
-    ))
+    let private = frontend::attach_frontend(private, state.config.static_dir.clone());
+    Ok(public.merge(auth::protect(private, auth)))
 }

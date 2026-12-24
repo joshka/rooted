@@ -36,13 +36,16 @@ Then open <http://127.0.0.1:3000> and start a scan.
 The image is published with each release, and there has not been one yet. Until then, clone this
 repository and run `docker compose up --build`, which uses the same settings.
 
-rooted runs as a normal user, so it cannot see inside folders that only root can read, and only this
-machine can connect. [Deployment](docs/deployment.md) explains how to change both.
+To open it from other machines, set a password with `environment: { ROOTED_PASSWORD: ... }` and change
+the port to `"3000:3000"`. You can also [sign in with OIDC](docs/sign-in.md).
+
+rooted runs as a normal user, so it cannot see inside folders that only root can read.
+[Deployment](docs/deployment.md#which-user-it-runs-as) explains how to change that.
 
 ## Status
 
 This repository contains the first release-quality MVP. The product is intentionally narrow:
-single-container deployment, scan-based updates, no in-app auth, and live visibility into partial
+single-container deployment, scan-based updates, optional sign-in, and live visibility into partial
 results while a scan is still running.
 
 ## Screenshots
@@ -146,15 +149,13 @@ Key environment variables:
 
 See [`docs/deployment.md`](docs/deployment.md) for deployment details.
 
-## Reverse Proxy and Auth Guidance
+## Sign-in
 
-rooted assumes auth happens outside the app. Typical deployments should put it behind:
+Sign-in is off until you set `ROOTED_PASSWORD` or connect an OpenID Connect provider, such as Authelia
+or Keycloak. See [Sign-in](docs/sign-in.md). A reverse proxy that handles login works too.
 
-- Caddy, Nginx, or Traefik
-- an external auth layer such as Authelia, oauth2-proxy, or a reverse-proxy OIDC integration
-
-Do not expose rooted directly to the public internet without protection. The app does not trust or
-consume forwarded identity headers by default.
+Do not expose rooted to the internet without one of these. File names are private, and rooted shows
+them to anyone who can reach it.
 
 ## MVP Caveats
 
@@ -171,6 +172,7 @@ consume forwarded identity headers by default.
 - [API](docs/api.md)
 - [Development](docs/development.md)
 - [Deployment](docs/deployment.md)
+- [Sign-in](docs/sign-in.md)
 - [Release](docs/release.md)
 - [Engineering Guidelines](docs/engineering-guidelines.md)
 
@@ -181,4 +183,5 @@ consume forwarded identity headers by default.
 1. **Worth choosing:** growth between scans, size over time, schedules and alerts.
 1. **Rounded out:** search, clearer errors, several roots and metrics.
 
-See the [roadmap](https://github.com/joshka/rooted/issues/1) for the full list, with a spec for each item.
+See the [roadmap](https://github.com/joshka/rooted/issues/1) for the full list, with a spec for
+each item.

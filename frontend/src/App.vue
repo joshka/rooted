@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SignOutButton from './components/SignOutButton.vue';
 </script>
 
 <template>
@@ -14,6 +15,7 @@
         <RouterLink to="/path">Path Detail</RouterLink>
         <RouterLink to="/scans">Scans</RouterLink>
       </nav>
+      <SignOutButton />
     </aside>
     <main class="content">
       <RouterView />

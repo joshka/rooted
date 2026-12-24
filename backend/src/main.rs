@@ -6,6 +6,7 @@
 
 mod api;
 mod app;
+mod auth;
 mod config;
 mod db;
 mod domain;
@@ -26,6 +27,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tracing::info;
 
 use crate::app::AppState;
+use crate::auth::{Auth, AuthSettings};
 use crate::config::Config;
 use crate::db::Repository;
 
@@ -38,18 +40,22 @@ async fn main() -> anyhow::Result<()> {
     install_tracing();
 
     let config = Config::from_env().context("load configuration")?;
+    let auth_settings = AuthSettings::load(|name| std::env::var(name).ok())
+        .context("load sign-in configuration")?;
     let repository = Repository::open_with(&config.database_path, config.storage_rules)
         .context("open database")?;
     let repository = Arc::new(repository);
     repository
         .mark_running_scans_abandoned()
         .context("mark abandoned scans")?;
+    let auth = Auth::new(auth_settings, &auth::secret_path(&config.database_path)?)
+        .context("set up sign-in")?;
     let state = Arc::new(AppState::new(config.clone(), repository));
 
     state.spawn_scheduler();
 
     let queue = Arc::clone(&state.queue);
-    let router = app::build_router(state)?;
+    let router = app::build_router(state, Arc::new(auth))?;
     let addr: SocketAddr = config
         .bind_addr
         .parse()

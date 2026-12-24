@@ -1,3 +1,5 @@
+import { fetchSignedIn } from './session';
+
 export type ScanStatus = 'running' | 'completed' | 'failed' | 'abandoned' | 'cancelled';
 export type Freshness = 'fresh' | 'stale' | 'scanning' | 'unknown';
 export type EntryType = 'root' | 'directory' | 'file' | 'symlink' | 'other';
@@ -120,7 +122,7 @@ export interface RunScanResponse {
 }
 
 async function apiFetch<T>(path: string): Promise<T> {
-  const response = await fetch(path);
+  const response = await fetchSignedIn(path);
   if (!response.ok) {
     const body = await response.text();
     throw new Error(body || `${response.status} ${response.statusText}`);
@@ -135,7 +137,7 @@ export function listScans(rootPath?: string): Promise<ScanListResponse> {
 }
 
 export function runScan(rootPath?: string): Promise<RunScanResponse> {
-  return fetch('/api/scans/run', {
+  return fetchSignedIn('/api/scans/run', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ root_path: rootPath }),

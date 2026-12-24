@@ -20,11 +20,12 @@ Included:
 - persisted snapshots in SQLite
 - overview, treemap, path detail, and scan history pages
 - latest-versus-previous comparison
+- optional sign-in with OpenID Connect or one shared password, where everyone sees the same thing
 - live scan progress and partial results
 
 Explicitly excluded:
 
-- in-app authentication
+- user accounts, roles and per-person views
 - continuous filesystem watching
 - file operations
 - Btrfs-specific behavior
