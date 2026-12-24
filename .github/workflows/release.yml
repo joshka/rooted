@@ -1,0 +1,105 @@
+# Publishes a release when a `v*` tag is pushed. See docs/release.md.
+#
+# It uses the Docker and GitHub command line tools that the runners already have, so no third-party
+# action runs with permission to publish.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/joshka/rooted
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check that the tag is on main and matches Cargo.toml
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          grep --line-regexp --fixed-strings "version = \"$version\"" backend/Cargo.toml \
+            || { echo "::error::backend/Cargo.toml is not at version $version"; exit 1; }
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - name: Check that the changelog has notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: scripts/release-notes.sh "$VERSION"
+
+  # Each architecture is built and tested on its own hardware, then pushed under its own tag.
+  image:
+    needs: check
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ needs.check.outputs.version }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build --tag "$IMAGE:$TAG" .
+      - name: Start it and run a scan
+        run: scripts/smoke-image.sh "$IMAGE:$TAG"
+      - name: Push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$TAG"
+
+  publish:
+    needs: [check, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # A version such as 1.0.0-rc.1 is a prerelease, which `latest` should not point at.
+      - name: Publish the image for both architectures
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          tags=(--tag "$IMAGE:$VERSION")
+          case "$VERSION" in *-*) ;; *) tags+=(--tag "$IMAGE:latest") ;; esac
+          docker buildx imagetools create "${tags[@]}" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+      - name: Create the GitHub release
+        run: |
+          flags=()
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          scripts/release-notes.sh "$VERSION" \
+            | gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+                --notes-file - "${flags[@]}"

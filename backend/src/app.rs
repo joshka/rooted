@@ -14,6 +14,7 @@ use crate::api;
 use crate::config::Config;
 use crate::db::Repository;
 use crate::frontend;
+use crate::health;
 use crate::scanner::queue::{Job, ScanQueue};
 use crate::scheduler::Timetable;
 
@@ -115,6 +116,7 @@ impl AppState {
 /// Build the full Axum router, including API routes and frontend asset serving.
 pub fn build_router(state: Arc<AppState>) -> anyhow::Result<Router> {
     let router = Router::new()
+        .route("/health", get(health::health))
         .route("/api/scans", get(api::list_scans))
         .route("/api/scans/run", post(api::run_scan))
         .route("/api/scans/{id}/cancel", post(api::cancel_scan))

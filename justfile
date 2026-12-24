@@ -25,6 +25,10 @@ frontend-playwright-install:
 frontend-e2e:
   cd frontend && npm run test:e2e
 
+docker-smoke:
+  docker build --tag rooted:smoke .
+  scripts/smoke-image.sh rooted:smoke
+
 markdownlint:
   npx markdownlint-cli2
 

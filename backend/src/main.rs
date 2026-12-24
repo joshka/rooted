@@ -10,6 +10,7 @@ mod config;
 mod db;
 mod domain;
 mod frontend;
+mod health;
 mod scanner;
 mod scheduler;
 
@@ -31,6 +32,9 @@ use crate::db::Repository;
 /// Start the HTTP server after wiring configuration, storage, and background jobs together.
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    if std::env::args().nth(1).as_deref() == Some("health") {
+        return health::probe(&config::bind_addr(|name| std::env::var(name).ok())).await;
+    }
     install_tracing();
 
     let config = Config::from_env().context("load configuration")?;

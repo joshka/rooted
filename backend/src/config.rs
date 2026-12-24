@@ -73,7 +73,7 @@ impl Config {
         let set = |name: &str| var(name).filter(|value| !value.trim().is_empty());
         let database_path =
             var("ROOTED_DATABASE_PATH").unwrap_or_else(|| "dev-data/rooted.db".into());
-        let bind_addr = var("ROOTED_BIND_ADDR").unwrap_or_else(|| "127.0.0.1:3000".into());
+        let bind_addr = bind_addr(&var);
         let static_dir = var("ROOTED_STATIC_DIR").map(PathBuf::from);
         let time_zone = time_zone(set("TZ").as_deref())?;
 
@@ -133,6 +133,11 @@ impl Config {
             .map(|root| root.path.clone())
             .ok_or_else(|| anyhow!("{} is not a configured root", requested.display()))
     }
+}
+
+/// The address to serve on. The health check reads only this, not the rest of the configuration.
+pub fn bind_addr(var: impl Fn(&str) -> Option<String>) -> String {
+    var("ROOTED_BIND_ADDR").unwrap_or_else(|| "127.0.0.1:3000".into())
 }
 
 /// The schedule every root gets without a config file.
