@@ -36,7 +36,16 @@ fn scan_with(root: &Path, mounts: SkippedMounts) -> Scanned {
     let mut tree = ScanTree::default();
     let mut unreadable = Vec::new();
     let mut branches = Vec::new();
-    for event in walk(root, WalkRules { mounts, exclusions }).unwrap() {
+    for event in walk(
+        root,
+        WalkRules {
+            mounts,
+            exclusions,
+            speed: Default::default(),
+        },
+    )
+    .unwrap()
+    {
         match event.unwrap() {
             WalkEvent::Found(entry) => {
                 tree.add(entry).unwrap();
@@ -224,6 +233,7 @@ fn a_root_that_cannot_be_read_is_an_error() {
     let rules = WalkRules {
         mounts: SkippedMounts::default(),
         exclusions: Exclusions::new(DEFAULT_EXCLUSIONS).unwrap(),
+        speed: Default::default(),
     };
     assert!(walk(&temp.path().join("missing"), rules).is_err());
 }
@@ -275,6 +285,7 @@ fn benchmark() {
     let rules = WalkRules {
         mounts: SkippedMounts::choose(&read_mounts().unwrap(), &root, cross),
         exclusions: Exclusions::new(DEFAULT_EXCLUSIONS).unwrap(),
+        speed: Default::default(),
     };
 
     let started = std::time::Instant::now();

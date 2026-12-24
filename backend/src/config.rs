@@ -20,6 +20,7 @@ use tracing::warn;
 use crate::scanner::ScanRules;
 use crate::scanner::exclusions::{DEFAULT_EXCLUSIONS, Exclusions};
 use crate::scanner::mounts::{SkippedMounts, read_mounts};
+use crate::scanner::speed::Speed;
 use crate::scheduler::{Schedule, time_zone};
 
 /// Settings that the config file replaces, so setting one alongside it is a mistake.
@@ -29,6 +30,8 @@ const REPLACED_BY_FILE: &[&str] = &[
     "ROOTED_CROSS_FILESYSTEMS",
     "ROOTED_SCAN_INTERVAL_SECONDS",
     "ROOTED_SCHEDULE",
+    "ROOTED_SCHEDULED_SPEED",
+    "ROOTED_MANUAL_SPEED",
 ];
 
 /// One folder that can be scanned.
@@ -45,6 +48,20 @@ pub struct Root {
     pub rules: ScanRules,
     #[serde(skip)]
     pub schedule: Schedule,
+    #[serde(skip)]
+    pub scheduled_speed: Speed,
+    #[serde(skip)]
+    pub manual_speed: Speed,
+}
+
+impl Root {
+    /// The rules for one scan of this root at `speed`.
+    pub fn rules_at(&self, speed: Speed) -> ScanRules {
+        ScanRules {
+            speed,
+            ..self.rules.clone()
+        }
+    }
 }
 
 /// Immutable runtime configuration shared by the HTTP server and background jobs.
@@ -97,7 +114,16 @@ impl Config {
                     .unwrap_or_else(|| ".".into());
                 let schedule =
                     env_schedule(set("ROOTED_SCHEDULE"), set("ROOTED_SCAN_INTERVAL_SECONDS"))?;
-                env_roots(&scan_roots, rules, &schedule)?
+                let speed = |name: &str, default| {
+                    set(name).map_or(Ok(default), |value| {
+                        Speed::parse(&value).with_context(|| format!("read {name}"))
+                    })
+                };
+                let speeds = (
+                    speed("ROOTED_SCHEDULED_SPEED", Speed::Gentle)?,
+                    speed("ROOTED_MANUAL_SPEED", Speed::Normal)?,
+                );
+                env_roots(&scan_roots, rules, &schedule, speeds)?
             }
         };
 
@@ -158,7 +184,12 @@ fn env_schedule(schedule: Option<String>, interval: Option<String>) -> anyhow::R
 }
 
 /// Build roots from the comma-separated `ROOTED_SCAN_ROOTS`, using each path as its ID and name.
-fn env_roots(scan_roots: &str, rules: ScanRules, schedule: &Schedule) -> anyhow::Result<Vec<Root>> {
+fn env_roots(
+    scan_roots: &str,
+    rules: ScanRules,
+    schedule: &Schedule,
+    (scheduled_speed, manual_speed): (Speed, Speed),
+) -> anyhow::Result<Vec<Root>> {
     let roots: Vec<Root> = scan_roots
         .split(',')
         .map(str::trim)
@@ -172,6 +203,8 @@ fn env_roots(scan_roots: &str, rules: ScanRules, schedule: &Schedule) -> anyhow:
                 path,
                 rules: rules.clone(),
                 schedule: schedule.clone(),
+                scheduled_speed,
+                manual_speed,
             })
         })
         .collect::<anyhow::Result<_>>()?;
@@ -286,5 +319,6 @@ pub fn parse_scan_rules(
     Ok(ScanRules {
         exclusions,
         cross_filesystems,
+        speed: Speed::Normal,
     })
 }

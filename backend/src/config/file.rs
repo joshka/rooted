@@ -13,6 +13,7 @@ use toml::Spanned;
 use super::Root;
 use crate::scanner::ScanRules;
 use crate::scanner::exclusions::{DEFAULT_EXCLUSIONS, Exclusions};
+use crate::scanner::speed::Speed;
 use crate::scheduler::Schedule;
 
 #[derive(Deserialize)]
@@ -32,6 +33,8 @@ struct FileRoot {
     #[serde(default)]
     cross_filesystems: bool,
     schedule: Option<Spanned<String>>,
+    scheduled_speed: Option<Spanned<String>>,
+    manual_speed: Option<Spanned<String>>,
 }
 
 /// A root as written in the file, with the line its path is on.
@@ -86,6 +89,15 @@ pub fn parse(contents: &str) -> anyhow::Result<Vec<ParsedRoot>> {
                     .with_context(|| format!("line {line}: schedule"))?
             }
         };
+        let speed = |value: Option<Spanned<String>>, key, default| match value {
+            None => Ok(default),
+            Some(value) => {
+                let line = line_at(value.span().start);
+                Speed::parse(value.get_ref()).with_context(|| format!("line {line}: {key}"))
+            }
+        };
+        let scheduled_speed = speed(entry.scheduled_speed, "scheduled_speed", Speed::Gentle)?;
+        let manual_speed = speed(entry.manual_speed, "manual_speed", Speed::Normal)?;
         roots.push(ParsedRoot {
             line,
             root: Root {
@@ -95,8 +107,11 @@ pub fn parse(contents: &str) -> anyhow::Result<Vec<ParsedRoot>> {
                 rules: ScanRules {
                     exclusions,
                     cross_filesystems: entry.cross_filesystems,
+                    speed: Speed::Normal,
                 },
                 schedule,
+                scheduled_speed,
+                manual_speed,
             },
         });
     }

@@ -111,6 +111,8 @@ Key environment variables:
 - `ROOTED_BIND_ADDR`: HTTP bind address
 - `ROOTED_STATIC_DIR`: built frontend asset directory
 - `ROOTED_SCHEDULE`: `daily` (the default, at 03:00), `hourly`, `weekly`, `off` or a cron expression
+- `ROOTED_SCHEDULED_SPEED`, `ROOTED_MANUAL_SPEED`: `gentle` (the scheduled default) or `normal` (the
+  manual default)
 - `TZ`: time zone for schedules, such as `Europe/Oslo`
 - `ROOTED_CROSS_FILESYSTEMS`: set to `true` to also scan other disks and network shares mounted below
   a root

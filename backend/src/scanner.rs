@@ -14,12 +14,15 @@ pub mod cancel;
 pub mod exclusions;
 pub mod mounts;
 pub mod queue;
+pub mod speed;
 pub mod tree;
 pub mod walk;
 
 use std::collections::HashSet;
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -28,6 +31,7 @@ use tracing::{info, warn};
 use self::cancel::{CancelFlag, Cancelled};
 use self::exclusions::Exclusions;
 use self::mounts::{SkippedMounts, read_mounts};
+use self::speed::{Speed, lower_priority};
 use self::tree::{Counted, NodeId, NodeKind, ScanTree};
 use self::walk::{FoundKind, WalkEvent, WalkRules, walk};
 use crate::db::Repository;
@@ -42,13 +46,14 @@ const SAVE_INTERVAL: Duration = Duration::from_secs(1);
 /// Entries saved per transaction. The UI waits for at most one of these.
 const SAVE_BATCH: usize = 5_000;
 
-/// What a scan covers, from the configuration.
+/// What a scan covers and how fast it goes, from the configuration.
 #[derive(Clone, Debug)]
 pub struct ScanRules {
     /// Files and folders to leave out.
     pub exclusions: Exclusions,
     /// Also scan other disks and network shares mounted below the root.
     pub cross_filesystems: bool,
+    pub speed: Speed,
 }
 
 /// Run one scan to completion on a blocking thread.
@@ -61,8 +66,19 @@ pub fn run_scan(
     rules: ScanRules,
     cancel: CancelFlag,
 ) -> anyhow::Result<()> {
-    let result = scan_and_save(&repository, scan_id, &root_path, rules, &cancel)
-        .and_then(|()| cancel.finish(|| repository.complete_scan(scan_id)));
+    let scan = || scan_and_save(&repository, scan_id, &root_path, rules.clone(), &cancel);
+    let result = match rules.speed {
+        Speed::Normal => scan(),
+        // A priority cannot be raised again, so a gentle scan gets a thread of its own.
+        Speed::Gentle => thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                lower_priority();
+                scan()
+            });
+            worker.join().unwrap_or_else(|panic| resume_unwind(panic))
+        }),
+    };
+    let result = result.and_then(|()| cancel.finish(|| repository.complete_scan(scan_id)));
     match result {
         Ok(()) => Ok(()),
         Err(error) if error.is::<Cancelled>() => {
@@ -91,6 +107,7 @@ fn scan_and_save(
         WalkRules {
             mounts: SkippedMounts::choose(&read_mounts()?, root, rules.cross_filesystems),
             exclusions: rules.exclusions,
+            speed: rules.speed,
         },
     )?
     .cancel_with(cancel.clone());
