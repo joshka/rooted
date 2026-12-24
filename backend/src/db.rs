@@ -189,6 +189,20 @@ impl Repository {
         Ok(())
     }
 
+    /// Record that a scan was stopped on purpose, and throw away what it had saved.
+    pub fn cancel_scan(&self, scan_id: i64) -> anyhow::Result<()> {
+        let mut conn = self.connection()?;
+        let transaction = conn.transaction().context("begin cancelling a scan")?;
+        transaction.execute(
+            "UPDATE scan SET status = 'cancelled', completed_at = ?2 WHERE id = ?1",
+            params![scan_id, Utc::now().to_rfc3339()],
+        )?;
+        transaction.execute("DELETE FROM entry WHERE scan_id = ?1", params![scan_id])?;
+        transaction
+            .commit()
+            .with_context(|| format!("cancel scan {scan_id}"))
+    }
+
     /// Return the scan row for an id when it exists.
     pub fn get_scan(&self, scan_id: i64) -> anyhow::Result<Option<Scan>> {
         let conn = self.connection()?;

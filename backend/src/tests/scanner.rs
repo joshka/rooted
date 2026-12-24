@@ -7,8 +7,9 @@ use tempfile::{TempDir, tempdir};
 use crate::config::parse_scan_rules;
 use crate::db::Repository;
 use crate::domain::{EntryType, Freshness, OverviewResponse, ScanStatus};
+use crate::scanner::cancel::{CancelFlag, Cancelled, RunningScans};
 use crate::scanner::tree::ScanTree;
-use crate::scanner::walk::{DirectoryId, FileId, FoundEntry, FoundKind, ROOT};
+use crate::scanner::walk::{DirectoryId, FileId, FoundEntry, FoundKind, ROOT, WalkRules, walk};
 use crate::scanner::{Results, run_scan};
 
 fn repository(temp: &TempDir) -> Arc<Repository> {
@@ -19,7 +20,14 @@ fn scan(repository: &Arc<Repository>, root: &Path) -> OverviewResponse {
     let name = root.to_str().unwrap();
     let scan = repository.start_scan(name, None).unwrap();
     let rules = parse_scan_rules(None, None).unwrap();
-    run_scan(Arc::clone(repository), scan.id, root.into(), rules).unwrap();
+    run_scan(
+        Arc::clone(repository),
+        scan.id,
+        root.into(),
+        rules,
+        Default::default(),
+    )
+    .unwrap();
     repository.overview(name, Some(scan.id)).unwrap()
 }
 
@@ -71,7 +79,7 @@ fn a_missing_root_fails_the_scan_with_a_reason() {
         .id;
     let rules = parse_scan_rules(None, None).unwrap();
 
-    assert!(run_scan(Arc::clone(&repository), id, root, rules).is_err());
+    assert!(run_scan(Arc::clone(&repository), id, root, rules, Default::default()).is_err());
 
     let scan = repository.get_scan(id).unwrap().unwrap();
     assert_eq!(scan.status, ScanStatus::Failed);
@@ -176,4 +184,65 @@ fn benchmark_with_saving() {
             started.elapsed()
         );
     }
+}
+
+#[test]
+fn a_cancelled_scan_is_thrown_away_and_the_last_one_stays() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap().join("scan");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("a"), b"data").unwrap();
+    let repository = repository(&temp);
+    let completed = scan(&repository, &root)
+        .effective_scan
+        .current_scan
+        .unwrap();
+
+    let name = root.to_str().unwrap();
+    let second = repository.start_scan(name, None).unwrap();
+    let running = RunningScans::default();
+    let cancel = running.add(second.id);
+    assert!(running.cancel(second.id));
+    assert!(running.cancel(second.id), "asking twice is harmless");
+    let rules = parse_scan_rules(None, None).unwrap();
+    run_scan(
+        Arc::clone(&repository),
+        second.id,
+        root.clone(),
+        rules,
+        cancel,
+    )
+    .unwrap();
+
+    let stored = repository.get_scan(second.id).unwrap().unwrap();
+    assert_eq!(stored.status, ScanStatus::Cancelled);
+    let current = repository.overview(name, None).unwrap();
+    assert_eq!(
+        current.effective_scan.current_scan.unwrap().id,
+        completed.id
+    );
+    assert_eq!(current.children.len(), 1);
+}
+
+#[test]
+fn a_finished_scan_cannot_be_cancelled() {
+    let cancel = CancelFlag::default();
+    cancel.finish(|| Ok(())).unwrap();
+    assert!(!cancel.cancel());
+    assert!(!cancel.is_cancelled());
+}
+
+#[test]
+fn a_cancelled_walk_ends_with_an_error() {
+    let temp = tempdir().unwrap();
+    fs::write(temp.path().join("a"), b"data").unwrap();
+    let cancel = CancelFlag::default();
+    cancel.cancel();
+    let rules = WalkRules {
+        mounts: Default::default(),
+        exclusions: parse_scan_rules(None, None).unwrap().exclusions,
+    };
+    let mut events = walk(temp.path(), rules).unwrap().cancel_with(cancel);
+    assert!(events.next().unwrap().unwrap_err().is::<Cancelled>());
+    assert!(events.next().is_none());
 }

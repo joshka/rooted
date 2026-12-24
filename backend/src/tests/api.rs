@@ -36,7 +36,14 @@ async fn overview_endpoint_returns_json() {
         .start_scan(scan_root.to_string_lossy().as_ref(), None)
         .unwrap();
     let rules = parse_scan_rules(None, None).unwrap();
-    run_scan(Arc::clone(&repository), scan.id, scan_root.clone(), rules).unwrap();
+    run_scan(
+        Arc::clone(&repository),
+        scan.id,
+        scan_root.clone(),
+        rules,
+        Default::default(),
+    )
+    .unwrap();
 
     let app = build_router(state).unwrap();
     let response = app

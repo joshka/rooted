@@ -26,6 +26,19 @@ Body:
 
 Starts a new scan if no scan is already running for that root.
 
+## `POST /api/scans/:id/cancel`
+
+Asks a running scan to stop. Returns `202` with the scan, `404` if there is no such scan, or `409` if
+it is no longer running. Asking again while it is stopping is harmless.
+
+The scan's status becomes `cancelled` once it has stopped, usually within two seconds on a local
+disk. A system call that is stuck on a network mount has to return first, which may take much longer.
+What the scan found is thrown away, so the last completed scan stays on screen and comparisons never
+include a cancelled one. Scanning again starts from the beginning.
+
+Stopping the server with `SIGTERM` or Ctrl-C cancels running scans the same way. A scan cut off by a
+crash is marked `abandoned` at the next start.
+
 ## `GET /api/scans/:id/progress`
 
 Returns the effective scan context, including:
