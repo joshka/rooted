@@ -13,6 +13,7 @@
 pub mod cancel;
 pub mod exclusions;
 pub mod mounts;
+pub mod queue;
 pub mod tree;
 pub mod walk;
 
@@ -22,9 +23,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use tracing::{error, info, warn};
+use tracing::{info, warn};
 
-use self::cancel::{CancelFlag, Cancelled, RunningScans};
+use self::cancel::{CancelFlag, Cancelled};
 use self::exclusions::Exclusions;
 use self::mounts::{SkippedMounts, read_mounts};
 use self::tree::{Counted, NodeId, NodeKind, ScanTree};
@@ -290,28 +291,4 @@ fn path_of(tree: &ScanTree, root: &Path, id: NodeId) -> String {
 
 fn lossy(path: &Path) -> String {
     path.to_string_lossy().into_owned()
-}
-
-/// Run a scan on Tokio's blocking pool and log the terminal error.
-pub fn spawn_scan(
-    repository: Arc<Repository>,
-    running: Arc<RunningScans>,
-    scan_id: i64,
-    root_path: PathBuf,
-    rules: ScanRules,
-) {
-    // Registered before returning, so the scan can be cancelled as soon as it has an ID.
-    let cancel = running.add(scan_id);
-    let display_path = root_path.display().to_string();
-    let task = tokio::task::spawn_blocking(move || {
-        run_scan(repository, scan_id, root_path, rules, cancel)
-    });
-    tokio::spawn(async move {
-        match task.await {
-            Ok(Ok(())) => {}
-            Ok(Err(error)) => error!("scan {scan_id} for {display_path} failed: {error:#}"),
-            Err(error) => error!("scan task {scan_id} for {display_path} panicked: {error}"),
-        }
-        running.remove(scan_id);
-    });
 }

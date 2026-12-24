@@ -110,7 +110,8 @@ Key environment variables:
   [deployment](docs/deployment.md#config-file)
 - `ROOTED_BIND_ADDR`: HTTP bind address
 - `ROOTED_STATIC_DIR`: built frontend asset directory
-- `ROOTED_SCAN_INTERVAL_SECONDS`: optional fixed-interval scheduled scans
+- `ROOTED_SCHEDULE`: `daily` (the default, at 03:00), `hourly`, `weekly`, `off` or a cron expression
+- `TZ`: time zone for schedules, such as `Europe/Oslo`
 - `ROOTED_CROSS_FILESYSTEMS`: set to `true` to also scan other disks and network shares mounted below
   a root
 - `ROOTED_SCAN_EXCLUDE`: comma-separated names or patterns to leave out, by default the usual snapshot

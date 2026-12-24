@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Scan each root daily at 03:00 by default, configurable with `ROOTED_SCHEDULE` or per root in the
+  config file, and run only one scan at a time. `ROOTED_SCAN_INTERVAL_SECONDS` is deprecated, and no
+  longer scans again on every restart.
 - Cancel a running scan with `POST /api/scans/{id}/cancel`. Stopping the server cancels scans too.
 - Name roots and give each its own rules in a TOML file set by `ROOTED_CONFIG`.
 - Refuse roots that would count each other's files. A root that is missing at startup no longer

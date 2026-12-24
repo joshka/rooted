@@ -12,12 +12,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, anyhow, bail};
+use chrono::TimeDelta;
+use chrono_tz::Tz;
 use serde::Serialize;
 use tracing::warn;
 
 use crate::scanner::ScanRules;
 use crate::scanner::exclusions::{DEFAULT_EXCLUSIONS, Exclusions};
 use crate::scanner::mounts::{SkippedMounts, read_mounts};
+use crate::scheduler::{Schedule, time_zone};
 
 /// Settings that the config file replaces, so setting one alongside it is a mistake.
 const REPLACED_BY_FILE: &[&str] = &[
@@ -25,6 +28,7 @@ const REPLACED_BY_FILE: &[&str] = &[
     "ROOTED_SCAN_EXCLUDE",
     "ROOTED_CROSS_FILESYSTEMS",
     "ROOTED_SCAN_INTERVAL_SECONDS",
+    "ROOTED_SCHEDULE",
 ];
 
 /// One folder that can be scanned.
@@ -39,6 +43,8 @@ pub struct Root {
     /// What every scan of this root leaves out.
     #[serde(skip)]
     pub rules: ScanRules,
+    #[serde(skip)]
+    pub schedule: Schedule,
 }
 
 /// Immutable runtime configuration shared by the HTTP server and background jobs.
@@ -52,8 +58,8 @@ pub struct Config {
     pub bind_addr: String,
     /// Optional directory that contains Vite build output served in production.
     pub static_dir: Option<PathBuf>,
-    /// Optional scan interval. When present, a scheduler launches scans at this cadence.
-    pub scan_interval_seconds: Option<u64>,
+    /// The time zone schedules are read in.
+    pub time_zone: Tz,
 }
 
 impl Config {
@@ -69,13 +75,7 @@ impl Config {
             var("ROOTED_DATABASE_PATH").unwrap_or_else(|| "dev-data/rooted.db".into());
         let bind_addr = var("ROOTED_BIND_ADDR").unwrap_or_else(|| "127.0.0.1:3000".into());
         let static_dir = var("ROOTED_STATIC_DIR").map(PathBuf::from);
-        let scan_interval_seconds = set("ROOTED_SCAN_INTERVAL_SECONDS")
-            .map(|value| {
-                value
-                    .parse::<u64>()
-                    .with_context(|| format!("parse ROOTED_SCAN_INTERVAL_SECONDS={value}"))
-            })
-            .transpose()?;
+        let time_zone = time_zone(set("TZ").as_deref())?;
 
         let roots = match set("ROOTED_CONFIG") {
             Some(config_file) => {
@@ -95,7 +95,9 @@ impl Config {
                 let scan_roots = var("ROOTED_SCAN_ROOTS")
                     .or_else(|| set("ROOTED_DEFAULT_SCAN_ROOTS"))
                     .unwrap_or_else(|| ".".into());
-                env_roots(&scan_roots, rules)?
+                let schedule =
+                    env_schedule(set("ROOTED_SCHEDULE"), set("ROOTED_SCAN_INTERVAL_SECONDS"))?;
+                env_roots(&scan_roots, rules, &schedule)?
             }
         };
 
@@ -104,7 +106,7 @@ impl Config {
             roots,
             bind_addr,
             static_dir,
-            scan_interval_seconds,
+            time_zone,
         })
     }
 
@@ -133,8 +135,30 @@ impl Config {
     }
 }
 
+/// The schedule every root gets without a config file.
+fn env_schedule(schedule: Option<String>, interval: Option<String>) -> anyhow::Result<Schedule> {
+    let Some(interval) = interval else {
+        let value = schedule.unwrap_or_else(|| "daily".into());
+        return Schedule::parse(&value).context("read ROOTED_SCHEDULE");
+    };
+    if schedule.is_some() {
+        bail!("set either ROOTED_SCHEDULE or ROOTED_SCAN_INTERVAL_SECONDS, not both");
+    }
+    let seconds = interval
+        .trim()
+        .parse()
+        .ok()
+        .filter(|seconds| *seconds > 0)
+        .and_then(TimeDelta::try_seconds)
+        .with_context(|| {
+            format!("ROOTED_SCAN_INTERVAL_SECONDS={interval} is not a number of seconds above 0")
+        })?;
+    warn!("ROOTED_SCAN_INTERVAL_SECONDS will be removed in the next release; use ROOTED_SCHEDULE");
+    Ok(Schedule::Every(seconds))
+}
+
 /// Build roots from the comma-separated `ROOTED_SCAN_ROOTS`, using each path as its ID and name.
-fn env_roots(scan_roots: &str, rules: ScanRules) -> anyhow::Result<Vec<Root>> {
+fn env_roots(scan_roots: &str, rules: ScanRules, schedule: &Schedule) -> anyhow::Result<Vec<Root>> {
     let roots: Vec<Root> = scan_roots
         .split(',')
         .map(str::trim)
@@ -147,6 +171,7 @@ fn env_roots(scan_roots: &str, rules: ScanRules) -> anyhow::Result<Vec<Root>> {
                 name,
                 path,
                 rules: rules.clone(),
+                schedule: schedule.clone(),
             })
         })
         .collect::<anyhow::Result<_>>()?;

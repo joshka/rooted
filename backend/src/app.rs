@@ -1,18 +1,25 @@
 //! Application state and router construction.
 
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::Router;
 use axum::routing::{get, post};
+use chrono::{DateTime, Utc};
 use tower_http::trace::TraceLayer;
-use tracing::{error, info};
+use tracing::error;
 
 use crate::api;
-use crate::config::{Config, Root};
+use crate::config::Config;
 use crate::db::Repository;
 use crate::frontend;
-use crate::scanner::{self, cancel::RunningScans};
+use crate::scanner::queue::{Job, ScanQueue};
+use crate::scheduler::Timetable;
+
+/// How often the scheduler looks at the clock. It does not sleep until the next scan, so that a
+/// clock change is noticed.
+const SCHEDULE_TICK: Duration = Duration::from_secs(15);
 
 /// Shared application state used by handlers and background jobs.
 pub struct AppState {
@@ -20,17 +27,32 @@ pub struct AppState {
     pub config: Config,
     /// SQLite-backed repository used by both API handlers and the scanner.
     pub repository: Arc<Repository>,
-    /// Scans in progress.
-    pub running: Arc<RunningScans>,
+    /// The running scan and the ones waiting.
+    pub queue: Arc<ScanQueue>,
+    /// When each root is next due.
+    pub timetable: Mutex<Timetable>,
 }
 
 impl AppState {
     /// Create a new shared state container.
     pub fn new(config: Config, repository: Arc<Repository>) -> Self {
+        let timetable = Timetable::new(
+            config
+                .roots
+                .iter()
+                .map(|root| (root.path.clone(), root.schedule.clone())),
+            config.time_zone,
+            Utc::now(),
+            |path| {
+                let scans = repository.list_scans(path.to_str());
+                scans.ok()?.first().map(|scan| scan.started_at)
+            },
+        );
         Self {
             config,
+            queue: Arc::new(ScanQueue::new(Arc::clone(&repository))),
             repository,
-            running: Arc::default(),
+            timetable: Mutex::new(timetable),
         }
     }
 
@@ -52,52 +74,41 @@ impl AppState {
             .collect()
     }
 
-    /// Start the optional fixed-interval scheduler.
-    pub fn spawn_scheduler(self: &Arc<Self>) {
-        let Some(interval_seconds) = self.config.scan_interval_seconds else {
-            return;
-        };
+    /// The next scheduled scan of a root.
+    pub fn next_scan(&self, root: &Path) -> Option<DateTime<Utc>> {
+        self.timetable().next(root)
+    }
 
+    /// Queue scans as they fall due.
+    pub fn spawn_scheduler(self: &Arc<Self>) {
         let state = Arc::clone(self);
         tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(Duration::from_secs(interval_seconds));
+            let mut ticker = tokio::time::interval(SCHEDULE_TICK);
             loop {
                 ticker.tick().await;
-                for Root {
-                    path: root, rules, ..
-                } in state.config.roots.clone()
-                {
-                    let root_string = root.to_string_lossy().to_string();
-                    match state.repository.latest_running_scan(&root_string) {
-                        Ok(Some(_)) => continue,
-                        Ok(None) => {}
-                        Err(error) => {
-                            error!(
-                                "unable to inspect running scans for {}: {error:#}",
-                                root.display()
-                            );
-                            continue;
-                        }
-                    }
-
-                    match state
-                        .repository
-                        .start_scan(&root_string, Some("scheduled scan".into()))
-                    {
-                        Ok(scan) => {
-                            info!("starting scheduled scan {} for {}", scan.id, root.display());
-                            let repository = Arc::clone(&state.repository);
-                            let running = Arc::clone(&state.running);
-                            scanner::spawn_scan(repository, running, scan.id, root, rules);
-                        }
-                        Err(error) => error!(
-                            "unable to start scheduled scan for {}: {error:#}",
-                            root.display()
-                        ),
+                let due = state.timetable().due(Utc::now());
+                for root in due.iter().filter_map(|path| state.config.root(path)) {
+                    let job = Job {
+                        root: root.path.clone(),
+                        rules: root.rules.clone(),
+                        label: Some("scheduled scan".into()),
+                    };
+                    if let Err(error) = state.queue.request(job) {
+                        error!(
+                            "unable to start a scheduled scan for {}: {error:#}",
+                            root.path.display()
+                        );
                     }
                 }
             }
         });
+    }
+
+    fn timetable(&self) -> MutexGuard<'_, Timetable> {
+        // Planned times stay usable after a panic.
+        self.timetable
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 

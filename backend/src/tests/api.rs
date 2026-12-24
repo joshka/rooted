@@ -10,6 +10,7 @@ use crate::app::{AppState, build_router};
 use crate::config::{Config, Root, parse_scan_rules};
 use crate::db::Repository;
 use crate::scanner::run_scan;
+use crate::scheduler::Schedule;
 
 #[tokio::test]
 async fn overview_endpoint_returns_json() {
@@ -26,10 +27,11 @@ async fn overview_endpoint_returns_json() {
             name: "Scan".into(),
             path: scan_root.canonicalize().unwrap(),
             rules: parse_scan_rules(None, None).unwrap(),
+            schedule: Schedule::Off,
         }],
         bind_addr: "127.0.0.1:0".into(),
         static_dir: None,
-        scan_interval_seconds: None,
+        time_zone: chrono_tz::Tz::UTC,
     };
     let state = Arc::new(AppState::new(config, Arc::clone(&repository)));
     let scan = repository

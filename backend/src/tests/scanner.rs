@@ -7,7 +7,7 @@ use tempfile::{TempDir, tempdir};
 use crate::config::parse_scan_rules;
 use crate::db::Repository;
 use crate::domain::{EntryType, Freshness, OverviewResponse, ScanStatus};
-use crate::scanner::cancel::{CancelFlag, Cancelled, RunningScans};
+use crate::scanner::cancel::{CancelFlag, Cancelled};
 use crate::scanner::tree::ScanTree;
 use crate::scanner::walk::{DirectoryId, FileId, FoundEntry, FoundKind, ROOT, WalkRules, walk};
 use crate::scanner::{Results, run_scan};
@@ -200,10 +200,9 @@ fn a_cancelled_scan_is_thrown_away_and_the_last_one_stays() {
 
     let name = root.to_str().unwrap();
     let second = repository.start_scan(name, None).unwrap();
-    let running = RunningScans::default();
-    let cancel = running.add(second.id);
-    assert!(running.cancel(second.id));
-    assert!(running.cancel(second.id), "asking twice is harmless");
+    let cancel = CancelFlag::default();
+    assert!(cancel.cancel());
+    assert!(cancel.cancel(), "asking twice is harmless");
     let rules = parse_scan_rules(None, None).unwrap();
     run_scan(
         Arc::clone(&repository),

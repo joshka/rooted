@@ -9,11 +9,14 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use serde::Deserialize;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 use crate::app::AppState;
+use crate::config::Root;
 use crate::domain::RunScanRequest;
-use crate::scanner;
+use crate::domain::Scan;
+use crate::scanner::queue::{Job, Requested};
 
 /// Query parameters shared by endpoints that can target a specific root or scan.
 #[derive(Debug, Deserialize)]
@@ -38,6 +41,35 @@ pub struct DiffQuery {
     pub path: String,
 }
 
+/// A configured root and how its scans stand.
+#[derive(Serialize)]
+struct RootStatus<'a> {
+    #[serde(flatten)]
+    root: &'a Root,
+    /// The last completed scan, whose start and end give how long it took.
+    last_scan: Option<Scan>,
+    next_scan_at: Option<DateTime<Utc>>,
+    queued: bool,
+}
+
+fn root_statuses(state: &AppState) -> anyhow::Result<Vec<RootStatus<'_>>> {
+    state
+        .config
+        .roots
+        .iter()
+        .map(|root| {
+            Ok(RootStatus {
+                root,
+                last_scan: state
+                    .repository
+                    .latest_completed_scan(&root.path.to_string_lossy())?,
+                next_scan_at: state.next_scan(&root.path),
+                queued: state.queue.is_queued(&root.path),
+            })
+        })
+        .collect()
+}
+
 /// Return the recent scan list for a root.
 pub async fn list_scans(
     State(state): State<Arc<AppState>>,
@@ -55,7 +87,7 @@ pub async fn list_scans(
         .map_err(ApiError::from)?;
     Ok(Json(serde_json::json!({
         "configured_roots": state.configured_roots(),
-        "roots": state.config.roots,
+        "roots": root_statuses(&state).map_err(ApiError::from)?,
         "scans": scans,
     })))
 }
@@ -68,33 +100,22 @@ pub async fn run_scan(
     let root_path = state
         .resolve_root(request.root_path.as_deref())
         .map_err(ApiError::from)?;
-    if let Some(running) = state
-        .repository
-        .latest_running_scan(&root_path)
-        .map_err(ApiError::from)?
-        .filter(|scan| scan.status == crate::domain::ScanStatus::Running)
-    {
-        return Err(ApiError::conflict(format!(
-            "scan {} is already running for {}",
-            running.id, root_path
-        )));
-    }
-
-    let rules = state
+    let root = state
         .config
         .root(std::path::Path::new(&root_path))
-        .ok_or_else(|| ApiError::not_found(format!("{root_path} is not a configured root")))?
-        .rules
-        .clone();
-    let response = state
-        .repository
-        .run_scan_response(&root_path, request.label.clone())
-        .map_err(ApiError::from)?;
-    let repository = Arc::clone(&state.repository);
-    let path = std::path::PathBuf::from(root_path);
-    let scan_id = response.scan.id;
-    scanner::spawn_scan(repository, Arc::clone(&state.running), scan_id, path, rules);
-    Ok(Json(serde_json::json!(response)))
+        .ok_or_else(|| ApiError::not_found(format!("{root_path} is not a configured root")))?;
+    let job = Job {
+        root: root.path.clone(),
+        rules: root.rules.clone(),
+        label: request.label,
+    };
+    match state.queue.request(job).map_err(ApiError::from)? {
+        Requested::Started(scan) => Ok(Json(serde_json::json!({ "scan": scan, "queued": false }))),
+        Requested::Queued => Ok(Json(serde_json::json!({ "scan": null, "queued": true }))),
+        Requested::Duplicate => Err(ApiError::conflict(format!(
+            "{root_path} is already being scanned or waiting to be"
+        ))),
+    }
 }
 
 /// Ask a running scan to stop.
@@ -107,7 +128,7 @@ pub async fn cancel_scan(
         .get_scan(scan_id)
         .map_err(ApiError::from)?
         .ok_or_else(|| ApiError::not_found(format!("scan {scan_id} was not found")))?;
-    if !state.running.cancel(scan_id) {
+    if !state.queue.cancel(scan_id) {
         return Err(ApiError::conflict(format!(
             "scan {scan_id} is no longer running"
         )));
