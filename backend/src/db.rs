@@ -1,149 +1,155 @@
-//! SQLite persistence and merged query logic.
+//! Scan history in SQLite, and the queries behind the API.
 //!
-//! The repository owns three things:
-//! - schema lifecycle,
-//! - simple record-level persistence for scans, entries, progress, and issues,
-//! - merge helpers that combine a running scan with the previous completed scan.
+//! - [`schema`] opens the file and upgrades it,
+//! - [`running`] holds scans in progress, in memory,
+//! - [`save`] stores a finished scan as the changes since the previous one,
+//! - [`items`] reads files and folders back as they were at any scan,
+//! - [`view`] combines the last two into what a root looks like,
+//! - [`retention`] removes old scans,
+//! - this module keeps the scan records and builds the API responses.
 //!
-//! The code stays concrete rather than introducing a generic data-access layer because the schema is
-//! intentionally small and tightly coupled to the product behavior.
+//! One connection writes. Queries use their own connections, each inside a read transaction, so
+//! they see one consistent state and are never blocked by a scan being saved.
 
-use std::collections::{BTreeMap, BTreeSet};
+mod items;
+pub mod retention;
+pub mod running;
+mod save;
+mod schema;
+pub mod view;
+
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
-use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use anyhow::{Context, anyhow};
-use chrono::{DateTime, Utc};
-use rusqlite::{Connection, OptionalExtension, params};
+use anyhow::{Context, anyhow, ensure};
+use chrono::{DateTime, TimeDelta, Utc};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
+use tracing::error;
 
+use self::retention::Retention;
+use self::running::RunningScan;
+use self::view::{Contents, Running, View, name_of};
 use crate::domain::{
-    Breadcrumb, DiffItem, DiffResponse, DiffSummary, EffectiveScan, Entry, EntryType, Freshness,
+    Breadcrumb, DiffItem, DiffResponse, DiffSummary, EffectiveScan, EntryType, Freshness,
     OverviewResponse, PathNode, PathResponse, ProgressResponse, Scan, ScanIssue, ScanProgress,
-    ScanStatus, TreemapResponse,
+    ScanStatus, SmallFiles, TreemapResponse,
 };
+use crate::scanner::cancel::CancelFlag;
 
-/// Single-process repository backed by one SQLite connection protected with a mutex.
-pub struct Repository {
-    connection: Mutex<Connection>,
+/// What is stored, and for how long.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StorageRules {
+    /// Files below this size are not stored one by one, only as part of their folder's total.
+    pub small_file_bytes: u64,
+    pub retention: Retention,
 }
 
+impl Default for StorageRules {
+    fn default() -> Self {
+        Self {
+            small_file_bytes: 1024 * 1024,
+            retention: Retention::default(),
+        }
+    }
+}
+
+/// Everything rooted remembers about its scans.
+pub struct Repository {
+    path: PathBuf,
+    rules: StorageRules,
+    /// Connections for queries that are not in use. More are opened as needed.
+    ///
+    /// These close before the writer. The last connection to close clears the write-ahead log, and
+    /// a read-only one cannot.
+    readers: Mutex<Vec<Connection>>,
+    writer: Mutex<Connection>,
+    running: Mutex<HashMap<i64, Arc<RunningScan>>>,
+}
+
+/// Columns read by [`read_scan`].
+const SCAN_COLUMNS: &str =
+    "id, root_path, started_at, completed_at, status, label, error_message, (
+        SELECT max(id) FROM scan AS previous
+        WHERE previous.root_path = scan.root_path AND previous.status = 'completed'
+            AND previous.id < scan.id
+    ) AS previous_scan_id";
+
 impl Repository {
-    /// Open the SQLite database, creating directories and schema when needed.
+    /// Open the database with default rules, creating it when needed.
+    #[cfg(test)]
     pub fn open(path: &Path) -> anyhow::Result<Self> {
+        Self::open_with(path, StorageRules::default())
+    }
+
+    /// Open the database, creating it and its directory when needed.
+    ///
+    /// A database from version 0.1.0 is renamed, and a new one is started.
+    pub fn open_with(path: &Path, rules: StorageRules) -> anyhow::Result<Self> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
                 .with_context(|| format!("create database directory {}", parent.display()))?;
         }
-
-        let connection = Connection::open(path)
-            .with_context(|| format!("open sqlite database {}", path.display()))?;
-        let repository = Self {
-            connection: Mutex::new(connection),
-        };
-        repository.init_schema()?;
-        Ok(repository)
+        Ok(Self {
+            writer: Mutex::new(schema::open_writer(path)?),
+            path: path.to_path_buf(),
+            rules,
+            readers: Mutex::default(),
+            running: Mutex::default(),
+        })
     }
 
     /// Mark scans left running by a previous process as abandoned.
     pub fn mark_running_scans_abandoned(&self) -> anyhow::Result<()> {
-        self.connection()?
+        self.writer()?
             .execute(
                 "UPDATE scan
-                 SET status = 'abandoned', completed_at = ?1, error_message = COALESCE(error_message, 'process exited before scan finished')
+                 SET status = 'abandoned', completed_at = ?1,
+                     error_message = COALESCE(error_message, 'process exited before scan finished')
                  WHERE status = 'running'",
-                params![Utc::now().to_rfc3339()],
+                [Utc::now().to_rfc3339()],
             )
             .context("mark running scans abandoned")?;
         Ok(())
     }
 
-    /// Insert a new scan record and its initial progress row.
+    /// Record a new scan. Fails if the root is already being scanned.
+    ///
+    /// This waits while another scan is being saved, so call it where blocking is allowed.
     pub fn start_scan(&self, root_path: &str, label: Option<String>) -> anyhow::Result<Scan> {
-        let previous_scan_id = self.latest_completed_scan(root_path)?.map(|scan| scan.id);
         let started_at = Utc::now();
-        let conn = self.connection()?;
-
-        conn.execute(
-            "INSERT INTO scan (root_path, started_at, status, label, previous_scan_id)
-             VALUES (?1, ?2, 'running', ?3, ?4)",
-            params![root_path, started_at.to_rfc3339(), label, previous_scan_id],
-        )
-        .context("insert scan")?;
-        let id = conn.last_insert_rowid();
-        conn.execute(
-            "INSERT INTO scan_progress (scan_id, current_path, files_processed, dirs_processed, bytes_observed, updated_at)
-             VALUES (?1, NULL, 0, 0, 0, ?2)",
-            params![id, started_at.to_rfc3339()],
-        )
-        .context("insert scan progress")?;
-        drop(conn);
-
+        let id = {
+            let writer = self.writer()?;
+            writer
+                .execute(
+                    "INSERT INTO scan (root_path, started_at, status, label)
+                     VALUES (?1, ?2, 'running', ?3)",
+                    params![root_path, started_at.to_rfc3339(), label],
+                )
+                .context("insert scan")?;
+            writer.last_insert_rowid()
+        };
+        let progress = ScanProgress {
+            scan_id: id,
+            current_path: None,
+            files_processed: 0,
+            dirs_processed: 0,
+            bytes_observed: 0,
+            updated_at: started_at,
+        };
+        self.running()?
+            .insert(id, Arc::new(RunningScan::new(progress)));
         self.get_scan(id)?
             .ok_or_else(|| anyhow!("scan {id} was inserted but not readable"))
     }
 
-    /// Save entries in one transaction, replacing any saved earlier in the same scan.
-    pub fn save_entries(&self, entries: &[Entry]) -> anyhow::Result<()> {
-        if entries.is_empty() {
-            return Ok(());
-        }
-        let mut conn = self.connection()?;
-        let transaction = conn.transaction().context("begin saving entries")?;
-        {
-            let mut statement = transaction.prepare_cached(
-                "INSERT INTO entry (
-                    scan_id, path, parent_path, name, entry_type, size_bytes, apparent_size_bytes,
-                    file_count, child_count, modified_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-                 ON CONFLICT(scan_id, path) DO UPDATE SET
-                    parent_path = excluded.parent_path,
-                    name = excluded.name,
-                    entry_type = excluded.entry_type,
-                    size_bytes = excluded.size_bytes,
-                    apparent_size_bytes = excluded.apparent_size_bytes,
-                    file_count = excluded.file_count,
-                    child_count = excluded.child_count,
-                    modified_at = excluded.modified_at",
-            )?;
-            for entry in entries {
-                statement
-                    .execute(params![
-                        entry.scan_id,
-                        entry.path,
-                        entry.parent_path,
-                        entry.name,
-                        entry.entry_type.as_str(),
-                        entry.size_bytes,
-                        entry.apparent_size_bytes,
-                        entry.file_count,
-                        entry.child_count,
-                        entry.modified_at.map(|value| value.to_rfc3339()),
-                    ])
-                    .with_context(|| format!("save entry {}", entry.path))?;
-            }
-        }
-        transaction.commit().context("save entries")
-    }
-
-    /// Persist live progress counters for a running scan.
-    pub fn update_progress(&self, progress: &ScanProgress) -> anyhow::Result<()> {
-        self.connection()?
-            .execute(
-                "UPDATE scan_progress
-                 SET current_path = ?2, files_processed = ?3, dirs_processed = ?4, bytes_observed = ?5, updated_at = ?6
-                 WHERE scan_id = ?1",
-                params![
-                    progress.scan_id,
-                    progress.current_path,
-                    progress.files_processed,
-                    progress.dirs_processed,
-                    progress.bytes_observed,
-                    progress.updated_at.to_rfc3339(),
-                ],
-            )
-            .with_context(|| format!("update progress for scan {}", progress.scan_id))?;
-        Ok(())
+    /// The in-memory results of a scan that has been started and not finished.
+    pub fn running_scan(&self, scan_id: i64) -> anyhow::Result<Arc<RunningScan>> {
+        self.running()?
+            .get(&scan_id)
+            .cloned()
+            .ok_or_else(|| anyhow!("scan {scan_id} is not running"))
     }
 
     /// Record non-fatal scan issues, given as paths and messages, in one transaction.
@@ -151,8 +157,8 @@ impl Repository {
         if issues.is_empty() {
             return Ok(());
         }
-        let mut conn = self.connection()?;
-        let transaction = conn.transaction().context("begin saving scan issues")?;
+        let mut writer = self.writer()?;
+        let transaction = writer.transaction().context("begin saving scan issues")?;
         for (path, message) in issues {
             transaction
                 .execute(
@@ -165,154 +171,102 @@ impl Repository {
         transaction.commit().context("save scan issues")
     }
 
-    /// Complete a scan successfully.
-    pub fn complete_scan(&self, scan_id: i64) -> anyhow::Result<()> {
-        self.connection()?
-            .execute(
-                "UPDATE scan SET status = 'completed', completed_at = ?2 WHERE id = ?1",
-                params![scan_id, Utc::now().to_rfc3339()],
-            )
-            .with_context(|| format!("complete scan {scan_id}"))?;
+    /// Save the results of a running scan and complete it, in one transaction, then remove scans
+    /// that are past their time.
+    ///
+    /// If `cancel` is used before the end, nothing is saved, and the caller still has to record how
+    /// the scan ended.
+    pub fn complete_scan(&self, scan_id: i64, cancel: &CancelFlag) -> anyhow::Result<()> {
+        let running = self.running_scan(scan_id)?;
+        let scan = self
+            .get_scan(scan_id)?
+            .with_context(|| format!("scan {scan_id} was not found"))?;
+        {
+            let found = running.read()?;
+            ensure!(!found.tree.nodes().is_empty(), "the scan found nothing");
+            let mut writer = self.writer()?;
+            let transaction = writer
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .context("begin saving the scan")?;
+            save::save_tree(
+                &transaction,
+                scan_id,
+                &scan.root_path,
+                &found.tree,
+                self.rules.small_file_bytes,
+                || cancel.check(),
+            )?;
+            finish(&transaction, scan_id, ScanStatus::Completed, None)?;
+            cancel.finish(|| transaction.commit().context("save the scan"))?;
+        }
+        self.running()?.remove(&scan_id);
+
+        // The scan itself is safe by now, and the next one tries this again.
+        if let Err(error) = self.remove_expired_scans(&scan.root_path, Utc::now()) {
+            error!(
+                "unable to remove old scans of {}: {error:#}",
+                scan.root_path
+            );
+        }
         Ok(())
     }
 
-    /// Mark a scan as failed and retain the error for the UI.
+    /// Mark a running scan as failed, keeping the error for the UI and discarding its results.
     pub fn fail_scan(&self, scan_id: i64, error_message: &str) -> anyhow::Result<()> {
-        self.connection()?
-            .execute(
-                "UPDATE scan
-                 SET status = 'failed', completed_at = ?2, error_message = ?3
-                 WHERE id = ?1",
-                params![scan_id, Utc::now().to_rfc3339(), error_message],
-            )
-            .with_context(|| format!("fail scan {scan_id}"))?;
+        let status = ScanStatus::Failed;
+        finish(&*self.writer()?, scan_id, status, Some(error_message))?;
+        self.running()?.remove(&scan_id);
         Ok(())
     }
 
-    /// Record that a scan was stopped on purpose, and throw away what it had saved.
+    /// Record that a running scan was stopped on purpose, discarding its results.
     pub fn cancel_scan(&self, scan_id: i64) -> anyhow::Result<()> {
-        let mut conn = self.connection()?;
-        let transaction = conn.transaction().context("begin cancelling a scan")?;
-        transaction.execute(
-            "UPDATE scan SET status = 'cancelled', completed_at = ?2 WHERE id = ?1",
-            params![scan_id, Utc::now().to_rfc3339()],
-        )?;
-        transaction.execute("DELETE FROM entry WHERE scan_id = ?1", params![scan_id])?;
-        transaction
-            .commit()
-            .with_context(|| format!("cancel scan {scan_id}"))
+        finish(&*self.writer()?, scan_id, ScanStatus::Cancelled, None)?;
+        self.running()?.remove(&scan_id);
+        Ok(())
     }
 
-    /// Return the scan row for an id when it exists.
+    /// Remove a root's scans that are no longer kept under the retention rules.
+    pub fn remove_expired_scans(&self, root_path: &str, now: DateTime<Utc>) -> anyhow::Result<()> {
+        let retention = self.rules.retention;
+        let completed: Vec<_> = self
+            .list_scans(Some(root_path))?
+            .into_iter()
+            .rev()
+            .filter(|scan| scan.status == ScanStatus::Completed)
+            .filter_map(|scan| Some((scan.id, scan.completed_at?)))
+            .collect();
+        let expired = retention.expired(&completed, now);
+        let mut writer = self.writer()?;
+        let transaction = writer.transaction()?;
+        retention::remove_scans(&transaction, root_path, &expired)?;
+        let cutoff = now - TimeDelta::days(retention.keep_all_days.into());
+        retention::remove_leftovers(&transaction, root_path, cutoff)?;
+        transaction.commit().context("remove old scans")
+    }
+
+    /// Return a scan by id.
     pub fn get_scan(&self, scan_id: i64) -> anyhow::Result<Option<Scan>> {
-        let conn = self.connection()?;
-        let mut statement = conn.prepare(
-            "SELECT id, root_path, started_at, completed_at, status, label, previous_scan_id, error_message
-             FROM scan WHERE id = ?1",
-        )?;
-
-        statement
-            .query_row(params![scan_id], |row| Self::map_scan(row))
-            .optional()
-            .context("load scan")
+        self.read(|connection| get_scan(connection, scan_id))
     }
 
-    /// Return recent scans for a root or for all configured roots.
+    /// Return scans of one root, or of all roots, newest first.
     pub fn list_scans(&self, root_path: Option<&str>) -> anyhow::Result<Vec<Scan>> {
-        let conn = self.connection()?;
-        let sql = if root_path.is_some() {
-            "SELECT id, root_path, started_at, completed_at, status, label, previous_scan_id, error_message
-             FROM scan WHERE root_path = ?1 ORDER BY started_at DESC"
-        } else {
-            "SELECT id, root_path, started_at, completed_at, status, label, previous_scan_id, error_message
-             FROM scan ORDER BY started_at DESC"
-        };
-        let mut statement = conn.prepare(sql)?;
-        let scans = if let Some(root_path) = root_path {
-            statement
-                .query_map(params![root_path], Self::map_scan)?
-                .collect::<Result<Vec<_>, _>>()?
-        } else {
-            statement
-                .query_map([], Self::map_scan)?
-                .collect::<Result<Vec<_>, _>>()?
-        };
-        Ok(scans)
-    }
-
-    /// Return the latest running scan for a root if one exists.
-    pub fn latest_running_scan(&self, root_path: &str) -> anyhow::Result<Option<Scan>> {
-        self.find_scan_by_status(root_path, ScanStatus::Running)
-    }
-
-    /// Return the latest completed scan for a root if one exists.
-    pub fn latest_completed_scan(&self, root_path: &str) -> anyhow::Result<Option<Scan>> {
-        self.find_scan_by_status(root_path, ScanStatus::Completed)
-    }
-
-    /// Return scan progress for a scan id.
-    pub fn get_progress(&self, scan_id: i64) -> anyhow::Result<Option<ScanProgress>> {
-        let conn = self.connection()?;
-        let mut statement = conn.prepare(
-            "SELECT scan_id, current_path, files_processed, dirs_processed, bytes_observed, updated_at
-             FROM scan_progress WHERE scan_id = ?1",
-        )?;
-        statement
-            .query_row(params![scan_id], |row| Self::map_progress(row))
-            .optional()
-            .context("load scan progress")
-    }
-
-    /// Return stored non-fatal issues for a scan.
-    pub fn list_issues(&self, scan_id: i64, limit: usize) -> anyhow::Result<Vec<ScanIssue>> {
-        let conn = self.connection()?;
-        let mut statement = conn.prepare(
-            "SELECT id, scan_id, path, message, created_at
-             FROM scan_issue
-             WHERE scan_id = ?1
-             ORDER BY created_at DESC
-             LIMIT ?2",
-        )?;
-        let issues = statement
-            .query_map(params![scan_id, limit as i64], |row| Self::map_issue(row))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(issues)
-    }
-
-    /// Resolve the effective scan context for merged endpoints.
-    pub fn effective_scan(
-        &self,
-        root_path: &str,
-        requested_scan_id: Option<i64>,
-    ) -> anyhow::Result<EffectiveScan> {
-        let current_scan = match requested_scan_id {
-            Some(scan_id) => self.get_scan(scan_id)?,
-            None => self
-                .latest_running_scan(root_path)?
-                .or(self.latest_completed_scan(root_path)?),
-        };
-        let previous_scan = match current_scan.as_ref() {
-            Some(scan) if scan.status == ScanStatus::Running => match scan.previous_scan_id {
-                Some(previous_scan_id) => self.get_scan(previous_scan_id)?,
-                None => None,
-            },
-            Some(scan) => match scan.previous_scan_id {
-                Some(previous_scan_id) => self.get_scan(previous_scan_id)?,
-                None => None,
-            },
-            None => None,
-        };
-        let progress = match current_scan.as_ref() {
-            Some(scan) if scan.status == ScanStatus::Running => self.get_progress(scan.id)?,
-            _ => None,
-        };
-
-        Ok(EffectiveScan {
-            requested_scan_id,
-            current_scan,
-            previous_scan,
-            progress,
+        self.read(|connection| {
+            let scans = connection
+                .prepare_cached(&format!(
+                    "SELECT {SCAN_COLUMNS} FROM scan
+                     WHERE ?1 IS NULL OR root_path = ?1 ORDER BY id DESC"
+                ))?
+                .query_map([root_path], read_scan)?
+                .collect::<Result<_, _>>()?;
+            Ok(scans)
         })
+    }
+
+    /// Return the last scan of a root that completed, if any.
+    pub fn latest_completed_scan(&self, root_path: &str) -> anyhow::Result<Option<Scan>> {
+        self.read(|connection| latest_scan(connection, root_path, ScanStatus::Completed))
     }
 
     /// Build the overview response for a root.
@@ -321,53 +275,53 @@ impl Repository {
         root_path: &str,
         requested_scan_id: Option<i64>,
     ) -> anyhow::Result<OverviewResponse> {
-        let effective_scan = self.effective_scan(root_path, requested_scan_id)?;
-        let summary = self.merged_node(root_path, &effective_scan)?;
-        let children = self.merged_children(root_path, &effective_scan)?;
-        let comparison = match (&effective_scan.previous_scan, &effective_scan.current_scan) {
-            (Some(previous_scan), Some(current_scan)) => Some(
-                self.diff_between(previous_scan.id, current_scan.id, root_path)?
-                    .summary,
-            ),
-            _ => None,
-        };
-        let issues = match effective_scan.current_scan.as_ref() {
-            Some(scan) => self.list_issues(scan.id, 20)?,
-            None => Vec::new(),
-        };
-
-        Ok(OverviewResponse {
-            effective_scan,
-            root_path: root_path.to_string(),
-            summary,
-            children,
-            comparison,
-            issues,
+        self.view(root_path, requested_scan_id, |effective_scan, view| {
+            let (summary, children, small_files) = describe(view, root_path)?;
+            let current = effective_scan.current_scan.as_ref();
+            let comparison = match (&effective_scan.previous_scan, current) {
+                (Some(previous), Some(current)) => {
+                    let before = self.saved_view(view.connection, root_path, previous.id);
+                    let before = before.root()?.map(|root| root.node);
+                    Some(diff_summary(
+                        root_path,
+                        previous.id,
+                        current.id,
+                        before.as_ref(),
+                        Some(&summary),
+                    ))
+                }
+                _ => None,
+            };
+            Ok(OverviewResponse {
+                issues: recent_issues(view.connection, current)?,
+                effective_scan,
+                root_path: root_path.to_string(),
+                summary,
+                children,
+                small_files,
+                comparison,
+            })
         })
     }
 
-    /// Build a path detail response with breadcrumbs and merged child rows.
+    /// Build a path detail response with breadcrumbs and direct children.
     pub fn path_detail(
         &self,
         root_path: &str,
         path: &str,
         requested_scan_id: Option<i64>,
     ) -> anyhow::Result<PathResponse> {
-        let effective_scan = self.effective_scan(root_path, requested_scan_id)?;
-        let summary = self.merged_node(path, &effective_scan)?;
-        let children = self.merged_children(path, &effective_scan)?;
-        let issues = match effective_scan.current_scan.as_ref() {
-            Some(scan) => self.list_issues(scan.id, 20)?,
-            None => Vec::new(),
-        };
-
-        Ok(PathResponse {
-            effective_scan,
-            path: path.to_string(),
-            breadcrumbs: build_breadcrumbs(root_path, path),
-            summary,
-            children,
-            issues,
+        self.view(root_path, requested_scan_id, |effective_scan, view| {
+            let (summary, children, small_files) = describe(view, path)?;
+            Ok(PathResponse {
+                issues: recent_issues(view.connection, effective_scan.current_scan.as_ref())?,
+                effective_scan,
+                path: path.to_string(),
+                breadcrumbs: build_breadcrumbs(root_path, path),
+                summary,
+                children,
+                small_files,
+            })
         })
     }
 
@@ -378,15 +332,15 @@ impl Repository {
         path: &str,
         requested_scan_id: Option<i64>,
     ) -> anyhow::Result<TreemapResponse> {
-        let effective_scan = self.effective_scan(root_path, requested_scan_id)?;
-        let summary = self.merged_node(path, &effective_scan)?;
-        let children = self.merged_children(path, &effective_scan)?;
-
-        Ok(TreemapResponse {
-            effective_scan,
-            path: path.to_string(),
-            summary,
-            children,
+        self.view(root_path, requested_scan_id, |effective_scan, view| {
+            let (summary, children, small_files) = describe(view, path)?;
+            Ok(TreemapResponse {
+                effective_scan,
+                path: path.to_string(),
+                summary,
+                children,
+                small_files,
+            })
         })
     }
 
@@ -396,264 +350,273 @@ impl Repository {
         root_path: &str,
         requested_scan_id: Option<i64>,
     ) -> anyhow::Result<ProgressResponse> {
-        let effective_scan = self.effective_scan(root_path, requested_scan_id)?;
-        let issues = match effective_scan.current_scan.as_ref() {
-            Some(scan) => self.list_issues(scan.id, 20)?,
-            None => Vec::new(),
-        };
-        Ok(ProgressResponse {
-            effective_scan,
-            issues,
+        self.view(root_path, requested_scan_id, |effective_scan, view| {
+            Ok(ProgressResponse {
+                issues: recent_issues(view.connection, effective_scan.current_scan.as_ref())?,
+                effective_scan,
+            })
         })
     }
 
-    /// Compare two scans for a path and its direct children.
+    /// Compare a path and its direct children between two scans of the same root, in either order.
     pub fn diff_between(
         &self,
         from_scan_id: i64,
         to_scan_id: i64,
         path: &str,
     ) -> anyhow::Result<DiffResponse> {
-        let previous = self.get_entry(from_scan_id, path)?;
-        let current = self.get_entry(to_scan_id, path)?;
-        let children_from = self.list_children(from_scan_id, path)?;
-        let children_to = self.list_children(to_scan_id, path)?;
-        let summary = build_diff_summary(
-            path,
-            from_scan_id,
-            to_scan_id,
-            previous.as_ref(),
-            current.as_ref(),
+        let root_of = |scan_id| {
+            let scan = self.get_scan(scan_id)?;
+            let scan = scan.with_context(|| format!("scan {scan_id} was not found"))?;
+            anyhow::Ok(scan.root_path)
+        };
+        let root_path = root_of(from_scan_id)?;
+        ensure!(
+            root_of(to_scan_id)? == root_path,
+            "scans {from_scan_id} and {to_scan_id} are of different roots"
         );
-        let mut items = Vec::new();
-        let mut keys = BTreeSet::new();
-        for entry in &children_from {
-            keys.insert(entry.path.clone());
-        }
-        for entry in &children_to {
-            keys.insert(entry.path.clone());
-        }
+        let side = |scan_id| {
+            self.view(&root_path, Some(scan_id), |_, view| {
+                let Some(node) = view.find(path)? else {
+                    return Ok((None, HashMap::new()));
+                };
+                let children = view.contents(&node)?.listed.into_iter();
+                let children = children.map(|child| (child.node.name.clone(), child.node));
+                Ok((Some(node.node), children.collect::<HashMap<_, _>>()))
+            })
+        };
+        let (previous, from) = side(from_scan_id)?;
+        let (current, to) = side(to_scan_id)?;
 
-        let from_map = children_from
+        let names: BTreeSet<_> = from.keys().chain(to.keys()).collect();
+        let children = names
             .into_iter()
-            .map(|entry| (entry.path.clone(), entry))
-            .collect::<BTreeMap<_, _>>();
-        let to_map = children_to
-            .into_iter()
-            .map(|entry| (entry.path.clone(), entry))
-            .collect::<BTreeMap<_, _>>();
-
-        for key in keys {
-            let previous = from_map.get(&key);
-            let current = to_map.get(&key);
-            let entry_type = current
-                .map(|entry| entry.entry_type)
-                .or_else(|| previous.map(|entry| entry.entry_type))
-                .unwrap_or(EntryType::File);
-            let name = current
-                .map(|entry| entry.name.clone())
-                .or_else(|| previous.map(|entry| entry.name.clone()))
-                .unwrap_or_else(|| key.clone());
-            items.push(DiffItem {
-                path: key,
-                name,
-                entry_type,
-                previous_size_bytes: previous.map(|entry| entry.size_bytes).unwrap_or(0),
-                current_size_bytes: current.map(|entry| entry.size_bytes).unwrap_or(0),
-                size_delta_bytes: current.map(|entry| entry.size_bytes as i64).unwrap_or(0)
-                    - previous.map(|entry| entry.size_bytes as i64).unwrap_or(0),
-                previous_file_count: previous.map(|entry| entry.file_count).unwrap_or(0),
-                current_file_count: current.map(|entry| entry.file_count).unwrap_or(0),
-                file_count_delta: current.map(|entry| entry.file_count as i64).unwrap_or(0)
-                    - previous.map(|entry| entry.file_count as i64).unwrap_or(0),
-            });
-        }
-
+            .filter_map(|name| {
+                let (previous, current) = (from.get(name), to.get(name));
+                let shown = current.or(previous)?;
+                let diff = diff_summary(&shown.path, from_scan_id, to_scan_id, previous, current);
+                Some(DiffItem {
+                    path: diff.path,
+                    name: shown.name.clone(),
+                    entry_type: shown.entry_type,
+                    previous_size_bytes: diff.previous_size_bytes,
+                    current_size_bytes: diff.current_size_bytes,
+                    size_delta_bytes: diff.size_delta_bytes,
+                    previous_file_count: diff.previous_file_count,
+                    current_file_count: diff.current_file_count,
+                    file_count_delta: diff.file_count_delta,
+                })
+            })
+            .collect();
         Ok(DiffResponse {
             path: path.to_string(),
-            summary,
-            children: items,
+            summary: diff_summary(
+                path,
+                from_scan_id,
+                to_scan_id,
+                previous.as_ref(),
+                current.as_ref(),
+            ),
+            children,
         })
     }
 
-    fn init_schema(&self) -> anyhow::Result<()> {
-        self.connection()?
-            .execute_batch(
-                "PRAGMA journal_mode = WAL;
-                 CREATE TABLE IF NOT EXISTS scan (
-                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                     root_path TEXT NOT NULL,
-                     started_at TEXT NOT NULL,
-                     completed_at TEXT,
-                     status TEXT NOT NULL,
-                     label TEXT,
-                     previous_scan_id INTEGER,
-                     error_message TEXT
-                 );
-                 CREATE TABLE IF NOT EXISTS entry (
-                     scan_id INTEGER NOT NULL,
-                     path TEXT NOT NULL,
-                     parent_path TEXT,
-                     name TEXT NOT NULL,
-                     entry_type TEXT NOT NULL,
-                     size_bytes INTEGER NOT NULL,
-                     apparent_size_bytes INTEGER,
-                     file_count INTEGER NOT NULL,
-                     child_count INTEGER NOT NULL,
-                     modified_at TEXT,
-                     PRIMARY KEY (scan_id, path)
-                 );
-                 CREATE INDEX IF NOT EXISTS idx_entry_scan_parent ON entry (scan_id, parent_path);
-                 CREATE TABLE IF NOT EXISTS scan_progress (
-                     scan_id INTEGER PRIMARY KEY,
-                     current_path TEXT,
-                     files_processed INTEGER NOT NULL,
-                     dirs_processed INTEGER NOT NULL,
-                     bytes_observed INTEGER NOT NULL,
-                     updated_at TEXT NOT NULL
-                 );
-                 CREATE TABLE IF NOT EXISTS scan_issue (
-                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                     scan_id INTEGER NOT NULL,
-                     path TEXT NOT NULL,
-                     message TEXT NOT NULL,
-                     created_at TEXT NOT NULL
-                 );
-                 CREATE INDEX IF NOT EXISTS idx_scan_root_started ON scan (root_path, started_at DESC);",
-            )
-            .context("initialize database schema")?;
-        self.add_apparent_size_column()
-    }
-
-    /// Upgrade databases from 0.1.0, which stored the apparent size as `size_bytes`.
-    ///
-    /// Old rows keep a null here, and reading them falls back to `size_bytes`.
-    fn add_apparent_size_column(&self) -> anyhow::Result<()> {
-        let conn = self.connection()?;
-        let exists = conn
-            .prepare("SELECT 1 FROM pragma_table_info('entry') WHERE name = 'apparent_size_bytes'")?
-            .exists([])?;
-        if !exists {
-            conn.execute(
-                "ALTER TABLE entry ADD COLUMN apparent_size_bytes INTEGER",
-                [],
-            )
-            .context("add apparent size to stored entries")?;
-        }
-        Ok(())
-    }
-
-    fn connection(&self) -> anyhow::Result<MutexGuard<'_, Connection>> {
-        self.connection
-            .lock()
-            .map_err(|_| anyhow!("sqlite connection mutex is poisoned"))
-    }
-
-    fn find_scan_by_status(
+    /// Look at a root as it was at a scan, or as it is now.
+    pub fn view<T>(
         &self,
         root_path: &str,
-        status: ScanStatus,
-    ) -> anyhow::Result<Option<Scan>> {
-        let conn = self.connection()?;
-        let mut statement = conn.prepare(
-            "SELECT id, root_path, started_at, completed_at, status, label, previous_scan_id, error_message
-             FROM scan
-             WHERE root_path = ?1 AND status = ?2
-             ORDER BY started_at DESC
-             LIMIT 1",
-        )?;
-        statement
-            .query_row(params![root_path, status.as_str()], Self::map_scan)
-            .optional()
-            .context("find scan by status")
-    }
-
-    fn get_entry(&self, scan_id: i64, path: &str) -> anyhow::Result<Option<Entry>> {
-        let conn = self.connection()?;
-        let mut statement = conn.prepare(
-            "SELECT scan_id, path, parent_path, name, entry_type, size_bytes,
-                    COALESCE(apparent_size_bytes, size_bytes), file_count, child_count, modified_at
-             FROM entry WHERE scan_id = ?1 AND path = ?2",
-        )?;
-        statement
-            .query_row(params![scan_id, path], |row| Self::map_entry(row))
-            .optional()
-            .context("load entry")
-    }
-
-    fn list_children(&self, scan_id: i64, parent_path: &str) -> anyhow::Result<Vec<Entry>> {
-        let conn = self.connection()?;
-        let mut statement = conn.prepare(
-            "SELECT scan_id, path, parent_path, name, entry_type, size_bytes,
-                    COALESCE(apparent_size_bytes, size_bytes), file_count, child_count, modified_at
-             FROM entry WHERE scan_id = ?1 AND parent_path = ?2 ORDER BY size_bytes DESC, name ASC",
-        )?;
-        let entries = statement
-            .query_map(params![scan_id, parent_path], |row| Self::map_entry(row))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(entries)
-    }
-
-    fn merged_node(&self, path: &str, effective_scan: &EffectiveScan) -> anyhow::Result<PathNode> {
-        let current_entry = effective_scan
-            .current_scan
-            .as_ref()
-            .and_then(|scan| self.get_entry(scan.id, path).transpose())
-            .transpose()?;
-        let previous_entry = effective_scan
-            .previous_scan
-            .as_ref()
-            .and_then(|scan| self.get_entry(scan.id, path).transpose())
-            .transpose()?;
-        let merged_children = self.merged_children(path, effective_scan)?;
-
-        if let Some(entry) = current_entry.as_ref() {
-            return Ok(entry_to_node(entry, Freshness::Fresh, Some(entry.scan_id)));
-        }
-
-        if !merged_children.is_empty() {
-            let entry_type = previous_entry
+        requested_scan_id: Option<i64>,
+        look: impl FnOnce(EffectiveScan, &View<'_>) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        // Take the running scans before the database state. A scan that finishes in between is
+        // then read from the database, and one that finishes later is still held here.
+        let running_scans: HashMap<_, _> = self.running()?.clone();
+        self.read(|connection| {
+            let current_scan = match requested_scan_id {
+                Some(scan_id) => {
+                    get_scan(connection, scan_id)?.filter(|scan| scan.root_path == root_path)
+                }
+                None => match latest_scan(connection, root_path, ScanStatus::Running)? {
+                    Some(running) => Some(running),
+                    None => latest_scan(connection, root_path, ScanStatus::Completed)?,
+                },
+            };
+            let previous_scan_id = current_scan.as_ref().and_then(|scan| scan.previous_scan_id);
+            let previous_scan = match previous_scan_id {
+                Some(scan_id) => get_scan(connection, scan_id)?,
+                None => None,
+            };
+            let is_running = |scan: &&Scan| scan.status == ScanStatus::Running;
+            let running = current_scan.as_ref().filter(is_running);
+            let running = running.and_then(|scan| running_scans.get(&scan.id));
+            let progress = match running {
+                Some(running) => Some(running.progress()?.clone()),
+                None => None,
+            };
+            let completed = current_scan
                 .as_ref()
-                .map(|entry| entry.entry_type)
-                .unwrap_or(EntryType::Directory);
-            let modified_at = previous_entry.as_ref().and_then(|entry| entry.modified_at);
-            let freshness = if is_scanning_path(effective_scan.progress.as_ref(), path) {
-                Freshness::Scanning
-            } else if previous_entry.is_some() {
-                Freshness::Stale
-            } else {
-                Freshness::Unknown
+                .filter(|scan| scan.status == ScanStatus::Completed);
+            let view = View {
+                connection,
+                root_path,
+                saved_scan: completed.map(|scan| scan.id).or(previous_scan_id),
+                saved_is_current: completed.is_some(),
+                running: match (running, &progress) {
+                    (Some(running), Some(progress)) => Some(Running {
+                        scan_id: progress.scan_id,
+                        found: running.read()?,
+                        current_path: progress.current_path.clone(),
+                    }),
+                    _ => None,
+                },
+                small_file_bytes: self.rules.small_file_bytes,
             };
-
-            return Ok(PathNode {
-                path: path.to_string(),
-                name: name_for_path(path),
-                entry_type,
-                size_bytes: merged_children.iter().map(|child| child.size_bytes).sum(),
-                apparent_size_bytes: merged_children
-                    .iter()
-                    .map(|child| child.apparent_size_bytes)
-                    .sum(),
-                file_count: merged_children.iter().map(|child| child.file_count).sum(),
-                child_count: merged_children.len() as u64,
-                modified_at,
-                freshness,
-                source_scan_id: effective_scan.current_scan.as_ref().map(|scan| scan.id),
-            });
-        }
-
-        if let Some(entry) = previous_entry.as_ref() {
-            let freshness = if is_scanning_path(effective_scan.progress.as_ref(), path) {
-                Freshness::Scanning
-            } else {
-                Freshness::Stale
+            let effective_scan = EffectiveScan {
+                requested_scan_id,
+                current_scan,
+                previous_scan,
+                progress,
             };
-            return Ok(entry_to_node(entry, freshness, Some(entry.scan_id)));
-        }
+            look(effective_scan, &view)
+        })
+    }
 
-        Ok(PathNode {
+    /// Look at a root as it was at a completed scan.
+    fn saved_view<'a>(
+        &self,
+        connection: &'a Connection,
+        root_path: &'a str,
+        scan_id: i64,
+    ) -> View<'a> {
+        View {
+            connection,
+            root_path,
+            saved_scan: Some(scan_id),
+            saved_is_current: true,
+            running: None,
+            small_file_bytes: self.rules.small_file_bytes,
+        }
+    }
+
+    /// Run queries that all see the same state of the database.
+    fn read<T>(&self, query: impl FnOnce(&Connection) -> anyhow::Result<T>) -> anyhow::Result<T> {
+        let idle = self.readers()?.pop();
+        let mut connection = match idle {
+            Some(connection) => connection,
+            None => schema::open_reader(&self.path)?,
+        };
+        let transaction = connection.transaction().context("begin reading")?;
+        let result = query(&transaction)?;
+        transaction.finish()?;
+        self.readers()?.push(connection);
+        Ok(result)
+    }
+
+    fn writer(&self) -> anyhow::Result<MutexGuard<'_, Connection>> {
+        self.writer
+            .lock()
+            .map_err(|_| anyhow!("the writing connection is poisoned"))
+    }
+
+    fn readers(&self) -> anyhow::Result<MutexGuard<'_, Vec<Connection>>> {
+        self.readers
+            .lock()
+            .map_err(|_| anyhow!("the reading connections are poisoned"))
+    }
+
+    fn running(&self) -> anyhow::Result<MutexGuard<'_, HashMap<i64, Arc<RunningScan>>>> {
+        self.running
+            .lock()
+            .map_err(|_| anyhow!("the running scans are poisoned"))
+    }
+}
+
+/// Record how a scan ended.
+fn finish(
+    connection: &Connection,
+    scan_id: i64,
+    status: ScanStatus,
+    error_message: Option<&str>,
+) -> anyhow::Result<()> {
+    connection
+        .execute(
+            "UPDATE scan SET status = ?2, completed_at = ?3, error_message = ?4 WHERE id = ?1",
+            params![
+                scan_id,
+                status.as_str(),
+                Utc::now().to_rfc3339(),
+                error_message
+            ],
+        )
+        .with_context(|| format!("finish scan {scan_id}"))?;
+    Ok(())
+}
+
+fn get_scan(connection: &Connection, scan_id: i64) -> anyhow::Result<Option<Scan>> {
+    connection
+        .prepare_cached(&format!("SELECT {SCAN_COLUMNS} FROM scan WHERE id = ?1"))?
+        .query_row([scan_id], read_scan)
+        .optional()
+        .context("load scan")
+}
+
+fn latest_scan(
+    connection: &Connection,
+    root_path: &str,
+    status: ScanStatus,
+) -> anyhow::Result<Option<Scan>> {
+    connection
+        .prepare_cached(&format!(
+            "SELECT {SCAN_COLUMNS} FROM scan WHERE root_path = ?1 AND status = ?2
+             ORDER BY id DESC LIMIT 1"
+        ))?
+        .query_row([root_path, status.as_str()], read_scan)
+        .optional()
+        .context("find scan by status")
+}
+
+fn read_scan(row: &Row<'_>) -> rusqlite::Result<Scan> {
+    Ok(Scan {
+        id: row.get("id")?,
+        root_path: row.get("root_path")?,
+        started_at: row.get("started_at")?,
+        completed_at: row.get("completed_at")?,
+        status: ScanStatus::from_db(&row.get::<_, String>("status")?),
+        label: row.get("label")?,
+        previous_scan_id: row.get("previous_scan_id")?,
+        error_message: row.get("error_message")?,
+    })
+}
+
+/// The latest non-fatal issues of a scan.
+fn recent_issues(connection: &Connection, scan: Option<&Scan>) -> anyhow::Result<Vec<ScanIssue>> {
+    let Some(scan) = scan else {
+        return Ok(Vec::new());
+    };
+    let issues = connection
+        .prepare_cached(
+            "SELECT id, scan_id, path, message, created_at FROM scan_issue
+             WHERE scan_id = ?1 ORDER BY id DESC LIMIT 20",
+        )?
+        .query_map([scan.id], |row| {
+            Ok(ScanIssue {
+                id: row.get(0)?,
+                scan_id: row.get(1)?,
+                path: row.get(2)?,
+                message: row.get(3)?,
+                created_at: row.get(4)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(issues)
+}
+
+/// A path's own figures and its contents, largest first. An unknown path is shown as empty.
+fn describe(view: &View<'_>, path: &str) -> anyhow::Result<(PathNode, Vec<PathNode>, SmallFiles)> {
+    let Some(node) = view.find(path)? else {
+        let unknown = PathNode {
             path: path.to_string(),
-            name: name_for_path(path),
+            name: name_of(path),
             entry_type: EntryType::Directory,
             size_bytes: 0,
             apparent_size_bytes: 0,
@@ -662,145 +625,19 @@ impl Repository {
             modified_at: None,
             freshness: Freshness::Unknown,
             source_scan_id: None,
-        })
-    }
-
-    fn merged_children(
-        &self,
-        path: &str,
-        effective_scan: &EffectiveScan,
-    ) -> anyhow::Result<Vec<PathNode>> {
-        let current_children = match effective_scan.current_scan.as_ref() {
-            Some(scan) => self.list_children(scan.id, path)?,
-            None => Vec::new(),
         };
-        let previous_children = match effective_scan.previous_scan.as_ref() {
-            Some(scan) => self.list_children(scan.id, path)?,
-            None => Vec::new(),
-        };
-
-        let current_map = current_children
-            .into_iter()
-            .map(|entry| (entry.path.clone(), entry))
-            .collect::<BTreeMap<_, _>>();
-        let previous_map = previous_children
-            .into_iter()
-            .map(|entry| (entry.path.clone(), entry))
-            .collect::<BTreeMap<_, _>>();
-
-        let mut keys = BTreeSet::new();
-        keys.extend(current_map.keys().cloned());
-        keys.extend(previous_map.keys().cloned());
-
-        let mut children = Vec::new();
-        for key in keys {
-            if let Some(entry) = current_map.get(&key) {
-                children.push(entry_to_node(entry, Freshness::Fresh, Some(entry.scan_id)));
-                continue;
-            }
-            if let Some(entry) = previous_map.get(&key) {
-                let freshness = if is_scanning_path(effective_scan.progress.as_ref(), &entry.path) {
-                    Freshness::Scanning
-                } else {
-                    Freshness::Stale
-                };
-                children.push(entry_to_node(entry, freshness, Some(entry.scan_id)));
-            }
-        }
-
-        children.sort_by(|left, right| {
-            right
-                .size_bytes
-                .cmp(&left.size_bytes)
-                .then_with(|| left.name.cmp(&right.name))
-        });
-        Ok(children)
-    }
-
-    fn map_scan(row: &rusqlite::Row<'_>) -> rusqlite::Result<Scan> {
-        Ok(Scan {
-            id: row.get(0)?,
-            root_path: row.get(1)?,
-            started_at: parse_datetime(row.get::<_, String>(2)?),
-            completed_at: row.get::<_, Option<String>>(3)?.map(parse_datetime),
-            status: ScanStatus::from_db(&row.get::<_, String>(4)?),
-            label: row.get(5)?,
-            previous_scan_id: row.get(6)?,
-            error_message: row.get(7)?,
-        })
-    }
-
-    fn map_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<Entry> {
-        Ok(Entry {
-            scan_id: row.get(0)?,
-            path: row.get(1)?,
-            parent_path: row.get(2)?,
-            name: row.get(3)?,
-            entry_type: EntryType::from_db(&row.get::<_, String>(4)?),
-            size_bytes: row.get(5)?,
-            apparent_size_bytes: row.get(6)?,
-            file_count: row.get(7)?,
-            child_count: row.get(8)?,
-            modified_at: row.get::<_, Option<String>>(9)?.map(parse_datetime),
-        })
-    }
-
-    fn map_progress(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScanProgress> {
-        Ok(ScanProgress {
-            scan_id: row.get(0)?,
-            current_path: row.get(1)?,
-            files_processed: row.get(2)?,
-            dirs_processed: row.get(3)?,
-            bytes_observed: row.get(4)?,
-            updated_at: parse_datetime(row.get::<_, String>(5)?),
-        })
-    }
-
-    fn map_issue(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScanIssue> {
-        Ok(ScanIssue {
-            id: row.get(0)?,
-            scan_id: row.get(1)?,
-            path: row.get(2)?,
-            message: row.get(3)?,
-            created_at: parse_datetime(row.get::<_, String>(4)?),
-        })
-    }
-}
-
-fn parse_datetime(input: String) -> DateTime<Utc> {
-    DateTime::parse_from_rfc3339(&input)
-        .expect("stored timestamps are valid RFC3339")
-        .with_timezone(&Utc)
-}
-
-fn entry_to_node(entry: &Entry, freshness: Freshness, source_scan_id: Option<i64>) -> PathNode {
-    PathNode {
-        path: entry.path.clone(),
-        name: entry.name.clone(),
-        entry_type: entry.entry_type,
-        size_bytes: entry.size_bytes,
-        apparent_size_bytes: entry.apparent_size_bytes,
-        file_count: entry.file_count,
-        child_count: entry.child_count,
-        modified_at: entry.modified_at,
-        freshness,
-        source_scan_id,
-    }
-}
-
-fn is_scanning_path(progress: Option<&ScanProgress>, candidate: &str) -> bool {
-    let Some(current_path) = progress.and_then(|progress| progress.current_path.as_deref()) else {
-        return false;
+        return Ok((unknown, Vec::new(), SmallFiles::default()));
     };
-    current_path == candidate
-        || current_path.starts_with(&(candidate.to_string() + std::path::MAIN_SEPARATOR_STR))
-}
-
-fn name_for_path(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .map(|value| value.to_string_lossy().to_string())
-        .unwrap_or_else(|| path.to_string())
+    let Contents {
+        listed,
+        small_files,
+    } = view.contents(&node)?;
+    let mut children: Vec<_> = listed.into_iter().map(|child| child.node).collect();
+    children.sort_by(|left, right| {
+        let by_size = right.size_bytes.cmp(&left.size_bytes);
+        by_size.then_with(|| left.name.cmp(&right.name))
+    });
+    Ok((node.node, children, small_files))
 }
 
 fn build_breadcrumbs(root_path: &str, path: &str) -> Vec<Breadcrumb> {
@@ -809,7 +646,7 @@ fn build_breadcrumbs(root_path: &str, path: &str) -> Vec<Breadcrumb> {
     let relative = target.strip_prefix(root).ok();
     let mut breadcrumbs = vec![Breadcrumb {
         path: root_path.to_string(),
-        name: name_for_path(root_path),
+        name: name_of(root_path),
     }];
 
     if let Some(relative) = relative {
@@ -826,18 +663,17 @@ fn build_breadcrumbs(root_path: &str, path: &str) -> Vec<Breadcrumb> {
     breadcrumbs
 }
 
-fn build_diff_summary(
+fn diff_summary(
     path: &str,
     from_scan_id: i64,
     to_scan_id: i64,
-    previous: Option<&Entry>,
-    current: Option<&Entry>,
+    previous: Option<&PathNode>,
+    current: Option<&PathNode>,
 ) -> DiffSummary {
-    let previous_size = previous.map(|entry| entry.size_bytes).unwrap_or(0);
-    let current_size = current.map(|entry| entry.size_bytes).unwrap_or(0);
-    let previous_file_count = previous.map(|entry| entry.file_count).unwrap_or(0);
-    let current_file_count = current.map(|entry| entry.file_count).unwrap_or(0);
-
+    let previous_size = previous.map_or(0, |node| node.size_bytes);
+    let current_size = current.map_or(0, |node| node.size_bytes);
+    let previous_file_count = previous.map_or(0, |node| node.file_count);
+    let current_file_count = current.map_or(0, |node| node.file_count);
     DiffSummary {
         path: path.to_string(),
         from_scan_id,

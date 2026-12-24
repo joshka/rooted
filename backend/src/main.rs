@@ -38,7 +38,9 @@ async fn main() -> anyhow::Result<()> {
     install_tracing();
 
     let config = Config::from_env().context("load configuration")?;
-    let repository = Arc::new(Repository::open(&config.database_path).context("open database")?);
+    let repository = Repository::open_with(&config.database_path, config.storage_rules)
+        .context("open database")?;
+    let repository = Arc::new(repository);
     repository
         .mark_running_scans_abandoned()
         .context("mark abandoned scans")?;

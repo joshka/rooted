@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use tempfile::tempdir;
 
 use crate::config::{Config, parse_scan_rules};
+use crate::db::StorageRules;
 
 fn excludes(setting: Option<&str>, name: &str) -> bool {
     let root = Path::new("/scan");
@@ -114,4 +115,21 @@ fn a_config_file_cannot_be_combined_with_the_variables_it_replaces() {
     ])
     .unwrap_err();
     assert!(error.to_string().contains("ROOTED_SCAN_ROOTS"));
+}
+
+#[test]
+fn storage_settings_are_read_and_checked() {
+    let defaults = load(&[("ROOTED_KEEP_ALL_DAYS", "")]).unwrap().storage_rules;
+    assert_eq!(defaults, StorageRules::default());
+    let rules = load(&[
+        ("ROOTED_SMALL_FILE_BYTES", "0"),
+        ("ROOTED_KEEP_ALL_DAYS", "7"),
+        ("ROOTED_KEEP_WEEKLY_DAYS", "90"),
+    ])
+    .unwrap()
+    .storage_rules;
+    assert_eq!(rules.small_file_bytes, 0);
+    assert_eq!(rules.retention.keep_all_days, 7);
+    assert_eq!(rules.retention.keep_weekly_days, 90);
+    assert!(load(&[("ROOTED_KEEP_ALL_DAYS", "a month")]).is_err());
 }

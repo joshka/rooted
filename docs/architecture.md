@@ -15,8 +15,8 @@ The backend is organized around a few concrete concepts:
 
 - [`backend/src/config.rs`](../backend/src/config.rs): environment-driven
   runtime configuration
-- [`backend/src/db.rs`](../backend/src/db.rs): schema, persistence, and
-  query-time merge logic
+- [`backend/src/db.rs`](../backend/src/db.rs): scan records and API responses, using the parts
+  described under [Storage](#storage)
 - [`backend/src/scanner.rs`](../backend/src/scanner.rs): runs a scan and saves its results, using
   the parts described under [Scanner](#scanner)
 - [`backend/src/api.rs`](../backend/src/api.rs): Axum handlers and JSON
@@ -47,53 +47,75 @@ so is a bind mount of data the scan would not otherwise reach. Virtual filesyste
 are never entered, wherever they are mounted, and neither are `overlay` and `squashfs` mounts, whose
 contents are already counted where they are stored.
 
-## Data Model
+## Storage
 
-Primary tables:
+The parts live in [`backend/src/db/`](../backend/src/db/):
 
-- `scan`: scan lifecycle metadata
-- `entry`: one row per file or folder within a scan. `size_bytes` is allocated disk space and
-  `apparent_size_bytes` is the length of the contents
-- `scan_progress`: live counters for a running scan
-- `scan_issue`: non-fatal path-level errors captured during scanning
+- `schema.rs` creates and upgrades the database.
+- `running.rs` holds scans in progress, in memory.
+- `save.rs` stores a finished scan.
+- `items.rs` reads files and folders back as they were at any scan.
+- `view.rs` works out what a root looks like, now or at a past scan.
+- `retention.rs` removes old scans.
 
-The extra `scan_issue` table is the only schema addition beyond the original PRD. It exists so
-unreadable paths and partial failures are visible in the UI and API without turning the entire scan
-into a binary success-or-failure outcome.
+### Data model
+
+- `scan`: when each scan ran and how it ended.
+- `item`: every path once, as a parent and a name. A root has parent 0 and its full path as its name.
+- `item_change`: what an item became in a scan: its kind, sizes, counts and modification time. A
+  removed item gets a row saying so, and so does everything that was inside it.
+- `scan_issue`: paths that could not be read, so a scan can succeed without hiding what it missed.
+
+An item has a row only for the scans in which it changed. Its state at any scan is its latest row at
+or before that scan, so one folder can be read at any time in history without loading the rest, and
+scanning an unchanged disk again adds almost nothing.
+
+Every folder is stored. Files, symlinks and other entries are stored from 1 MiB up. Smaller ones
+only count towards their folder's total, and the API reports them together as whatever the folder's
+listed children do not account for. Once a file has been stored it is followed until it is deleted,
+whatever size it becomes. A file that grows past the threshold therefore looks new in that scan, and
+the small files figure drops by its old size.
+
+### Saving
+
+A finished scan is saved in one transaction, by walking it folder by folder and comparing each with
+what is stored. If the process dies part way through, the database is as it was before. Only one scan
+of a root can run at a time, because each is saved as the difference from the last.
+
+One connection writes. Every query uses its own connection and a read transaction, so queries see one
+consistent state and do not wait for a scan being saved.
+
+### Retention
+
+After each scan, scans of that root older than 30 days are thinned out to the first of each week, and
+removed after a year. The latest is always kept. A removed scan's changes move to the next scan that
+is kept, unless that scan has its own row for the item, so the scans that remain show the same figures
+as before. Records of failed scans are removed after 30 days.
+
+### Changing the schema
+
+`PRAGMA user_version` counts the changes that have been applied. To add one, append a batch of
+statements to `MIGRATIONS` in `schema.rs`. Databases from before versions were counted (0.1.0) are
+renamed and a new one is started.
 
 ## Partial Scan Visibility
 
-The scanner adds up the whole tree in memory and saves it in this order:
+A running scan exists only in memory, where queries read it while it grows. Until it completes, a root
+is shown as a mix of that and the previous scan, one branch at a time. A branch is a direct child
+folder of the root:
 
-1. while the walk is running, each direct child of the root once everything inside it is found
-1. when the walk ends, everything not saved yet
-1. the root row last
+- a branch the scan has finished comes from the scan alone, so anything deleted from it is gone
+- a branch it has not finished comes from the previous scan, marked `stale`, or `scanning` if it is
+  being read right now
+- a branch the previous scan did not have shows what has been found so far, marked `scanning`
+- files directly in the root come from the previous scan until the end
 
-That order is important. It means a running scan exposes fresh rows for any of those branches that
-has finished, even while the rest of the filesystem still falls back to the previous scan. Deeper
-folders appear with their branch, not one by one. Rows are saved in batches, so the UI can read in
-between.
-
-A saved row can be corrected later in the same scan, when a hard link in another branch turns out to
-be the name its file is counted under.
-
-## Fresh/Stale Merge Strategy
-
-At query time, rooted:
-
-1. resolves the effective current scan
-1. loads the previous completed scan referenced by `previous_scan_id`
-1. prefers current rows when they exist
-1. falls back to previous rows when the current scan has not reached that path yet
-1. marks nodes as `scanning` when the current progress path is inside that subtree
-
-This approach keeps the scanner simple and avoids trying to maintain a separate live materialized
-view while still producing useful partial results.
+The root's total is the sum of what is shown. Once the scan completes, only what it found is listed.
+A scan that fails leaves nothing behind but its record and issues.
 
 ## Tradeoffs
 
-- SQLite is enough for the MVP and keeps deployment simple, but it is not optimized for many
-  concurrent writers or a distributed future.
+- SQLite keeps deployment simple, but only one scan can be saved at a time.
 - The scanner runs in-process and keeps the whole tree in memory until the scan ends. That makes
   totals simple to get right, at the cost of memory on very large trees.
 - The backend serves static frontend assets in production instead of adding another service, at the

@@ -4,11 +4,9 @@
 //! - [`walk`] reads the disk in parallel and reports what it finds,
 //! - [`tree`] adds that up in memory,
 //! - [`mounts`] and [`exclusions`] decide what is left out,
-//! - this module saves the results and the live progress.
+//! - this module fills the shared [`RunningScan`] and saves it once the walk ends.
 //!
-//! Partial results stay visible during a rescan. Once everything inside a direct child of the root
-//! has been found, that branch is saved, and query-time merge logic prefers it over the previous
-//! completed scan. The root's own row is saved last.
+//! Partial results are visible during a scan, because queries read the same tree while it grows.
 
 pub mod cancel;
 pub mod exclusions;
@@ -18,33 +16,27 @@ pub mod speed;
 pub mod tree;
 pub mod walk;
 
-use std::collections::HashSet;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use tracing::{info, warn};
 
 use self::cancel::{CancelFlag, Cancelled};
 use self::exclusions::Exclusions;
 use self::mounts::{SkippedMounts, read_mounts};
 use self::speed::{Speed, lower_priority};
-use self::tree::{Counted, NodeId, NodeKind, ScanTree};
+use self::tree::{NodeId, ScanTree};
 use self::walk::{FoundKind, WalkEvent, WalkRules, walk};
 use crate::db::Repository;
-use crate::domain::{Entry, EntryType, ScanProgress};
+use crate::db::running::RunningScan;
+use crate::domain::ScanProgress;
 
-/// How often live counters and newly found issues are saved.
+/// How often live counters are updated and newly found issues are saved.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
-
-/// How often finished branches are saved while the walk is still going.
-const SAVE_INTERVAL: Duration = Duration::from_secs(1);
-
-/// Entries saved per transaction. The UI waits for at most one of these.
-const SAVE_BATCH: usize = 5_000;
 
 /// What a scan covers and how fast it goes, from the configuration.
 #[derive(Clone, Debug)]
@@ -78,7 +70,6 @@ pub fn run_scan(
             worker.join().unwrap_or_else(|panic| resume_unwind(panic))
         }),
     };
-    let result = result.and_then(|()| cancel.finish(|| repository.complete_scan(scan_id)));
     match result {
         Ok(()) => Ok(()),
         Err(error) if error.is::<Cancelled>() => {
@@ -92,7 +83,7 @@ pub fn run_scan(
     }
 }
 
-/// Walk the root, saving progress and finished branches on the way and everything else at the end.
+/// Walk the root, sharing what is found on the way, then save it all.
 fn scan_and_save(
     repository: &Repository,
     scan_id: i64,
@@ -102,6 +93,7 @@ fn scan_and_save(
 ) -> anyhow::Result<()> {
     cancel.check()?;
     let started = Instant::now();
+    let running = repository.running_scan(scan_id)?;
     let events = walk(
         root,
         WalkRules {
@@ -111,16 +103,13 @@ fn scan_and_save(
         },
     )?
     .cancel_with(cancel.clone());
-    let mut tree = ScanTree::default();
-    let mut results = Results::new(repository, scan_id, root);
-    results.cancel = cancel.clone();
-    let mut progress = Progress::new(repository, scan_id, root);
+    let mut progress = Progress::new(repository, &running, scan_id, root);
 
     for event in events {
         match event? {
             WalkEvent::Found(entry) => {
                 let kind = entry.kind;
-                let id = tree.add(entry)?;
+                let id = running.write()?.tree.add(entry)?;
                 progress.found(id, kind);
             }
             WalkEvent::Unreadable { path, message } => {
@@ -128,23 +117,22 @@ fn scan_and_save(
                 progress.issues.push((lossy(&path), message));
             }
             WalkEvent::BranchFinished(directory) => {
-                results.finished.insert(tree.directory(directory)?);
+                let mut found = running.write()?;
+                let id = found.tree.directory(directory)?;
+                found.finished.insert(id);
             }
         }
         if progress.saved_at.elapsed() >= PROGRESS_INTERVAL {
-            progress.save(&tree)?;
-        }
-        if !results.finished.is_empty() && results.saved_at.elapsed() >= SAVE_INTERVAL {
-            results.save_finished(&tree)?;
+            progress.save()?;
         }
     }
 
     let walked = started.elapsed();
-    progress.save(&tree)?;
-    results.save_all(&tree)?;
+    progress.save()?;
+    let entries = running.read()?.tree.nodes().len();
+    repository.complete_scan(scan_id, cancel)?;
     info!(
-        "scanned {} entries in {walked:.2?}, finished in {:.2?}",
-        tree.nodes().len(),
+        "scanned {entries} entries in {walked:.2?}, finished in {:.2?}",
         started.elapsed()
     );
     Ok(())
@@ -153,6 +141,7 @@ fn scan_and_save(
 /// Live counters and issues that have not been saved yet.
 struct Progress<'a> {
     repository: &'a Repository,
+    running: &'a RunningScan,
     scan_id: i64,
     root: &'a Path,
     files: u64,
@@ -163,9 +152,15 @@ struct Progress<'a> {
 }
 
 impl<'a> Progress<'a> {
-    fn new(repository: &'a Repository, scan_id: i64, root: &'a Path) -> Self {
+    fn new(
+        repository: &'a Repository,
+        running: &'a RunningScan,
+        scan_id: i64,
+        root: &'a Path,
+    ) -> Self {
         Self {
             repository,
+            running,
             scan_id,
             root,
             files: 0,
@@ -187,111 +182,26 @@ impl<'a> Progress<'a> {
         }
     }
 
-    fn save(&mut self, tree: &ScanTree) -> anyhow::Result<()> {
+    fn save(&mut self) -> anyhow::Result<()> {
         self.repository.add_issues(self.scan_id, &self.issues)?;
         self.issues.clear();
-        self.repository.update_progress(&ScanProgress {
+        let (current_path, bytes_observed) = {
+            let found = self.running.read()?;
+            (
+                path_of(&found.tree, self.root, self.current_directory),
+                found.tree.nodes()[0].counted.allocated_bytes,
+            )
+        };
+        *self.running.progress()? = ScanProgress {
             scan_id: self.scan_id,
-            current_path: Some(path_of(tree, self.root, self.current_directory)),
+            current_path: Some(current_path),
             files_processed: self.files,
             dirs_processed: self.directories,
-            bytes_observed: tree.nodes()[0].counted.allocated_bytes,
+            bytes_observed,
             updated_at: Utc::now(),
-        })?;
+        };
         self.saved_at = Instant::now();
         Ok(())
-    }
-}
-
-/// Keeps the saved entries in step with the tree.
-pub struct Results<'a> {
-    repository: &'a Repository,
-    scan_id: i64,
-    root: &'a Path,
-    /// Branches that have finished since the last save.
-    pub finished: HashSet<NodeId>,
-    /// The figures last saved for each node.
-    ///
-    /// A saved figure can still change: finding another hard link in a later branch may move a
-    /// file's size there.
-    saved: Vec<Option<(Counted, u64)>>,
-    saved_at: Instant,
-    /// Checked between batches, so that saving a large tree can be stopped.
-    pub cancel: CancelFlag,
-}
-
-impl<'a> Results<'a> {
-    pub fn new(repository: &'a Repository, scan_id: i64, root: &'a Path) -> Self {
-        Self {
-            repository,
-            scan_id,
-            root,
-            finished: HashSet::new(),
-            saved: Vec::new(),
-            saved_at: Instant::now(),
-            cancel: CancelFlag::default(),
-        }
-    }
-
-    /// Save the branches that have finished, leaving out the root and anything still being walked.
-    pub fn save_finished(&mut self, tree: &ScanTree) -> anyhow::Result<()> {
-        // Parents come before children, so one pass can pass the answer down.
-        let mut ready = vec![false; tree.nodes().len()];
-        for (id, node) in tree.nodes().iter().enumerate() {
-            ready[id] = self.finished.contains(&id) || node.parent.is_some_and(|id| ready[id]);
-        }
-        self.save(tree, |id| ready[id])?;
-        self.finished.clear();
-        self.saved_at = Instant::now();
-        Ok(())
-    }
-
-    /// Save everything that is new or has changed, with the root last.
-    pub fn save_all(&mut self, tree: &ScanTree) -> anyhow::Result<()> {
-        self.save(tree, |id| id != 0)?;
-        self.save(tree, |id| id == 0)
-    }
-
-    fn save(&mut self, tree: &ScanTree, include: impl Fn(NodeId) -> bool) -> anyhow::Result<()> {
-        self.saved.resize(tree.nodes().len(), None);
-        let mut batch = Vec::new();
-        for (id, node) in tree.nodes().iter().enumerate() {
-            let figures = Some((node.counted, node.child_count));
-            if !include(id) || self.saved[id] == figures {
-                continue;
-            }
-            self.saved[id] = figures;
-            batch.push(self.entry(tree, id));
-            if batch.len() == SAVE_BATCH {
-                self.cancel.check()?;
-                self.repository.save_entries(&batch)?;
-                batch.clear();
-            }
-        }
-        self.repository.save_entries(&batch)
-    }
-
-    fn entry(&self, tree: &ScanTree, id: NodeId) -> Entry {
-        let node = &tree.nodes()[id];
-        let path = path_of(tree, self.root, id);
-        Entry {
-            scan_id: self.scan_id,
-            parent_path: Path::new(&path).parent().map(lossy),
-            path,
-            name: node.name.to_string(),
-            entry_type: match node.kind {
-                NodeKind::Directory if node.parent.is_none() => EntryType::Root,
-                NodeKind::Directory => EntryType::Directory,
-                NodeKind::File => EntryType::File,
-                NodeKind::Symlink => EntryType::Symlink,
-                NodeKind::Other => EntryType::Other,
-            },
-            size_bytes: node.counted.allocated_bytes,
-            apparent_size_bytes: node.counted.apparent_bytes,
-            file_count: node.counted.files,
-            child_count: node.child_count,
-            modified_at: node.modified_at.map(DateTime::<Utc>::from),
-        }
     }
 }
 

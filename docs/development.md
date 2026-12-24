@@ -67,7 +67,7 @@ just dev-frontend
 ## Scanner Benchmark
 
 Time a scan of a real folder. `benchmark` only walks it, and `benchmark_with_saving` scans it twice
-into a temporary database. The name is a filter, so this runs both:
+into a temporary database and prints how large that is. The name is a filter, so this runs both:
 
 ```bash
 ROOTED_BENCH_ROOT=/usr cargo test --release -- --ignored --nocapture benchmark

@@ -52,7 +52,7 @@ Returns the effective scan context, including:
 
 - the current running scan
 - the previous completed scan
-- the live `scan_progress` row
+- live counters while the scan is running
 - recent `scan_issue` rows
 
 ## Sizes
@@ -66,6 +66,10 @@ A file with several hard links is counted once, under the name that sorts first.
 a size and `file_count` of 0.
 
 `entry_type` is `root`, `directory`, `file`, `symlink` or `other` (a socket, pipe or device).
+
+Files below 1 MiB are not listed one by one. Wherever `children` are returned, `small_files` covers
+the rest of the folder with a `count`, `size_bytes`, `apparent_size_bytes` and `file_count`, so the
+two add up to the folder's total. Asking for such a file by its path returns an empty result.
 
 ## `GET /api/overview`
 
@@ -104,11 +108,14 @@ Query parameters:
 Returns:
 
 - aggregate diff summary for the selected path
-- direct child diffs
+- direct child diffs, without files too small to be listed
+
+Both scans must be of the same root. They can be in either order.
 
 ## Freshness Semantics
 
-- `fresh`: row exists in the current scan
-- `stale`: current scan does not have the row yet, so the previous completed scan is used
-- `scanning`: the active progress path is inside this subtree
-- `unknown`: neither the current nor previous scan has data for the path
+- `fresh`: from the scan being shown
+- `stale`: from the previous completed scan, because the scan being shown has not finished that branch
+  or did not complete
+- `scanning`: being read right now, so the figures are old or still growing
+- `unknown`: nothing is known about the path

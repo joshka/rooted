@@ -7,18 +7,19 @@ use std::time::{Duration, Instant};
 use tempfile::{TempDir, tempdir};
 
 use crate::config::parse_scan_rules;
-use crate::db::Repository;
-use crate::domain::{EntryType, Freshness, OverviewResponse, ScanStatus};
+use crate::db::{Repository, StorageRules};
+use crate::domain::{EntryType, OverviewResponse, ScanStatus};
 use crate::scanner::cancel::{CancelFlag, Cancelled};
+use crate::scanner::run_scan;
 use crate::scanner::speed::{Pacer, Speed};
-use crate::scanner::tree::ScanTree;
-use crate::scanner::walk::{
-    DirectoryId, FileId, FoundEntry, FoundKind, ROOT, WalkEvent, WalkRules, walk,
-};
-use crate::scanner::{Results, run_scan};
+use crate::scanner::walk::{WalkEvent, WalkRules, walk};
 
 fn repository(temp: &TempDir) -> Arc<Repository> {
-    Arc::new(Repository::open(&temp.path().join("rooted.db")).unwrap())
+    let rules = StorageRules {
+        small_file_bytes: 0,
+        ..StorageRules::default()
+    };
+    Arc::new(Repository::open_with(&temp.path().join("rooted.db"), rules).unwrap())
 }
 
 fn scan(repository: &Arc<Repository>, root: &Path) -> OverviewResponse {
@@ -46,7 +47,21 @@ fn scanner_persists_files_and_directories() {
     fs::hard_link(root.join("nested/child.txt"), root.join("nested/link")).unwrap();
 
     let repository = repository(&temp);
-    let overview = scan(&repository, &root);
+    let id = repository
+        .start_scan(root.to_str().unwrap(), None)
+        .unwrap()
+        .id;
+    let running = repository.running_scan(id).unwrap();
+    let rules = parse_scan_rules(None, None).unwrap();
+    run_scan(
+        Arc::clone(&repository),
+        id,
+        root.clone(),
+        rules,
+        Default::default(),
+    )
+    .unwrap();
+    let overview = repository.overview(root.to_str().unwrap(), None).unwrap();
 
     assert_eq!(overview.summary.entry_type, EntryType::Root);
     assert_eq!(overview.summary.apparent_size_bytes, 110_000);
@@ -64,10 +79,7 @@ fn scanner_persists_files_and_directories() {
     assert_eq!(detail.children[1].name, "link");
     assert_eq!(detail.children[1].size_bytes, 0);
 
-    let progress = repository
-        .get_progress(overview.effective_scan.current_scan.unwrap().id)
-        .unwrap()
-        .unwrap();
+    let progress = running.progress().unwrap();
     assert_eq!(progress.files_processed, 3);
     assert_eq!(progress.dirs_processed, 2);
     assert_eq!(progress.bytes_observed, overview.summary.size_bytes);
@@ -91,102 +103,28 @@ fn a_missing_root_fails_the_scan_with_a_reason() {
     assert!(scan.error_message.unwrap().contains("missing"));
 }
 
-/// A later branch can hold another link to a file whose branch is already saved.
-#[test]
-fn finished_branches_are_saved_early_and_corrected_later() {
-    let temp = tempdir().unwrap();
-    let repository = repository(&temp);
-    let id = repository.start_scan("/scan", None).unwrap().id;
-    let found = |name: &str, parent: Option<DirectoryId>, kind, bytes| FoundEntry {
-        name: name.into(),
-        parent,
-        kind,
-        allocated_bytes: bytes,
-        apparent_bytes: bytes,
-        modified_at: None,
-    };
-    let link = FoundKind::File {
-        hard_link: Some(FileId {
-            device: 1,
-            inode: 2,
-        }),
-    };
-    let sizes = || {
-        let overview = repository.overview("/scan", Some(id)).unwrap();
-        let children = overview.children.into_iter();
-        let children = children.map(|child| (child.name, child.size_bytes, child.freshness));
-        (overview.summary.size_bytes, children.collect::<Vec<_>>())
-    };
-    let mut tree = ScanTree::default();
-    let mut results = Results::new(&repository, id, Path::new("/scan"));
-
-    tree.add(found("scan", None, FoundKind::Directory(ROOT), 0))
-        .unwrap();
-    tree.add(found("a", Some(ROOT), FoundKind::Directory(1), 0))
-        .unwrap();
-    let b = found("b", Some(ROOT), FoundKind::Directory(2), 0);
-    let b = tree.add(b).unwrap();
-    tree.add(found("link", Some(2), link, 100)).unwrap();
-    results.finished.insert(b);
-    results.save_finished(&tree).unwrap();
-    assert_eq!(sizes(), (100, vec![("b".into(), 100, Freshness::Fresh)]));
-
-    tree.add(found("link", Some(1), link, 100)).unwrap();
-    results.save_all(&tree).unwrap();
-    assert_eq!(
-        sizes(),
-        (
-            100,
-            vec![
-                ("a".into(), 100, Freshness::Fresh),
-                ("b".into(), 0, Freshness::Fresh)
-            ]
-        )
-    );
-}
-
-#[test]
-fn a_database_from_0_1_0_is_upgraded() {
-    let temp = tempdir().unwrap();
-    let path = temp.path().join("rooted.db");
-    rusqlite::Connection::open(&path)
-        .unwrap()
-        .execute_batch(
-            "CREATE TABLE entry (
-                 scan_id INTEGER NOT NULL, path TEXT NOT NULL, parent_path TEXT,
-                 name TEXT NOT NULL, entry_type TEXT NOT NULL, size_bytes INTEGER NOT NULL,
-                 file_count INTEGER NOT NULL, child_count INTEGER NOT NULL, modified_at TEXT,
-                 PRIMARY KEY (scan_id, path)
-             );
-             INSERT INTO entry VALUES (1, '/scan', '/', 'scan', 'root', 12, 1, 1, NULL);",
-        )
-        .unwrap();
-
-    // Opening twice checks that the upgrade is only applied once.
-    drop(Repository::open(&path).unwrap());
-    let repository = Repository::open(&path).unwrap();
-
-    assert_eq!(repository.start_scan("/scan", None).unwrap().id, 1);
-    let summary = repository.overview("/scan", Some(1)).unwrap().summary;
-    assert_eq!(summary.size_bytes, 12);
-    assert_eq!(summary.apparent_size_bytes, 12);
-}
-
 /// Time a scan including saving. See `docs/development.md`.
 #[test]
 #[ignore = "needs ROOTED_BENCH_ROOT"]
 fn benchmark_with_saving() {
     let root = std::env::var("ROOTED_BENCH_ROOT").expect("set ROOTED_BENCH_ROOT to a folder");
     let temp = tempdir().unwrap();
-    let repository = repository(&temp);
+    let path = temp.path().join("rooted.db");
+    let repository = Arc::new(Repository::open(&path).unwrap());
     for attempt in ["first", "second"] {
         let started = std::time::Instant::now();
         let overview = scan(&repository, &Path::new(&root).canonicalize().unwrap());
+        let elapsed = started.elapsed();
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+            .unwrap();
         println!(
-            "{attempt} scan: {} files, {} bytes in {:.2?}",
+            "{attempt} scan: {} files, {} bytes in {:.2?}, database {} bytes",
             overview.summary.file_count,
             overview.summary.size_bytes,
-            started.elapsed()
+            elapsed,
+            fs::metadata(&path).unwrap().len()
         );
     }
 }

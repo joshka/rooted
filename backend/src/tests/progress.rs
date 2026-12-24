@@ -9,15 +9,15 @@ fn progress_endpoint_context_returns_live_counters() {
     let repo = Repository::open(&temp.path().join("rooted.db")).unwrap();
     let scan = repo.start_scan("/scan", None).unwrap();
 
-    repo.update_progress(&ScanProgress {
+    let running = repo.running_scan(scan.id).unwrap();
+    *running.progress().unwrap() = ScanProgress {
         scan_id: scan.id,
         current_path: Some("/scan/a".into()),
         files_processed: 2,
         dirs_processed: 1,
         bytes_observed: 99,
         updated_at: chrono::Utc::now(),
-    })
-    .unwrap();
+    };
 
     let progress = repo.progress("/scan", Some(scan.id)).unwrap();
     let scan_progress = progress.effective_scan.progress.unwrap();

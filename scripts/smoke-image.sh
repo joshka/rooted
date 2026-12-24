@@ -17,8 +17,9 @@ cleanup() {
 trap cleanup EXIT
 
 chmod 755 "$folder"
+# Large enough to be listed by name. Smaller files are only counted.
 mkdir "$folder/photos"
-head -c 1000000 /dev/zero >"$folder/photos/cat.jpg"
+head -c 2000000 /dev/zero >"$folder/photos/cat.jpg"
 
 docker run --detach --name "$name" --read-only --tmpfs /tmp --cap-drop ALL \
   --security-opt no-new-privileges:true --publish 127.0.0.1::3000 \

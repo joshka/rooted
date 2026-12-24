@@ -114,7 +114,14 @@ impl ScanQueue {
             match task.await {
                 Ok(Ok(())) => {}
                 Ok(Err(error)) => error!("scan {scan_id} failed: {error:#}"),
-                Err(error) => error!("scan task {scan_id} panicked: {error}"),
+                Err(error) => {
+                    error!("scan task {scan_id} panicked: {error}");
+                    // Otherwise the root counts as being scanned until a restart.
+                    let reason = "the scan stopped unexpectedly";
+                    if let Err(error) = queue.repository.fail_scan(scan_id, reason) {
+                        error!("unable to record that scan {scan_id} failed: {error:#}");
+                    }
+                }
             }
             queue.advance();
         });
