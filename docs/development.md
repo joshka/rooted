@@ -48,6 +48,11 @@ npm run capture:screenshots
 curated fixture from the rooted repository itself so the published README images match the project
 without depending on local build artifacts or tool caches.
 
+Set `ROOTED_E2E_PORT` if port 3000 is in use.
+
+The frontend build fails if the app's JavaScript grows past 100 kB compressed. Draw charts as small
+SVGs instead of adding a chart library.
+
 When you need a treemap of the rooted repository rather than the synthetic `alpha` and `beta`
 fixture directories, use `cd frontend && npm run capture:screenshots` and inspect
 `.artifacts/playwright/screenshots/treemap.png`.
@@ -89,7 +94,7 @@ The MVP was built in these phases:
 1. repo and app scaffolding
 1. SQLite schema and scanner
 1. API and merge logic
-1. Vue pages for overview, path detail, history, and treemap
+1. Vue pages for overview, path detail, history, and treemap, since replaced by one treemap screen
 1. live progress integration and freshness badges
 1. release assets, Docker, and CI
 

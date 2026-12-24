@@ -19,8 +19,10 @@ fs.rmSync(databasePath, { force: true });
 
 process.env.ROOTED_DATABASE_PATH = databasePath;
 process.env.ROOTED_SCAN_ROOTS = configuredScanRoot;
+// The fixture files are tiny, and by default small files are not listed one by one.
+process.env.ROOTED_SMALL_FILE_BYTES = '1';
 process.env.ROOTED_STATIC_DIR = staticDir;
-process.env.ROOTED_BIND_ADDR = '127.0.0.1:3000';
+process.env.ROOTED_BIND_ADDR = `127.0.0.1:${process.env.ROOTED_E2E_PORT ?? '3000'}`;
 process.env.ROOTED_SCAN_INTERVAL_SECONDS = '';
 
 const child = spawn('cargo', ['run', '--manifest-path', 'backend/Cargo.toml'], {

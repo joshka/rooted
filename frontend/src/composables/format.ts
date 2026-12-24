@@ -1,29 +1,23 @@
-import type { Freshness } from './api';
+const UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
 
 export function formatBytes(value: number): string {
-  if (value === 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const exponent = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
-  const scaled = value / 1024 ** exponent;
-  return `${scaled.toFixed(scaled >= 10 || exponent === 0 ? 0 : 1)} ${units[exponent]}`;
-}
-
-export function formatRelativeDelta(value: number): string {
-  if (value === 0) return '0 B';
-  const sign = value > 0 ? '+' : '-';
-  return `${sign}${formatBytes(Math.abs(value))}`;
-}
-
-export function freshnessLabel(freshness: Freshness): string {
-  switch (freshness) {
-    case 'fresh':
-      return 'Fresh';
-    case 'stale':
-      return 'Stale';
-    case 'scanning':
-      return 'Scanning';
-    case 'unknown':
-      return 'Unknown';
+  let scaled = value;
+  let unit = 0;
+  // Compare the rounded value, so that 1023.9 KiB is written as 1.0 MiB.
+  while (Math.round(scaled) >= 1024 && unit < UNITS.length - 1) {
+    scaled /= 1024;
+    unit += 1;
   }
+  return `${scaled.toFixed(unit > 0 && scaled < 9.95 ? 1 : 0)} ${UNITS[unit]}`;
 }
 
+const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+
+export function formatAgo(time: string, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((now - Date.parse(time)) / 60_000));
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return RELATIVE.format(-minutes, 'minute');
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return RELATIVE.format(-hours, 'hour');
+  return RELATIVE.format(-Math.round(hours / 24), 'day');
+}

@@ -18,7 +18,7 @@ Included:
 - manual scans
 - optional fixed-interval scheduled scans
 - persisted snapshots in SQLite
-- overview, treemap, path detail, and scan history pages
+- one main screen with a two-level treemap, and a scan history page
 - latest-versus-previous comparison
 - optional sign-in with OpenID Connect or one shared password, where everyone sees the same thing
 - live scan progress and partial results

@@ -1,14 +1,15 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { getSession } from '../composables/session';
 
+import MainView from '../views/MainView.vue';
+
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', redirect: '/overview' },
-    { path: '/overview', component: () => import('../views/OverviewView.vue') },
-    { path: '/treemap', component: () => import('../views/TreemapView.vue') },
-    { path: '/path', component: () => import('../views/PathView.vue') },
+    { path: '/', component: MainView },
     { path: '/scans', component: () => import('../views/HistoryView.vue') },
+    // Keep links to the pages this one replaced working.
+    { path: '/:old(overview|treemap|path)', redirect: (to) => ({ path: '/', query: to.query }) },
   ],
 });
 

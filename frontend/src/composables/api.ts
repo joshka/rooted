@@ -15,99 +15,33 @@ export interface Scan {
   error_message: string | null;
 }
 
-export interface ScanProgress {
-  scan_id: number;
-  current_path: string | null;
-  files_processed: number;
-  dirs_processed: number;
-  bytes_observed: number;
-  updated_at: string;
-}
-
-export interface ScanIssue {
-  id: number;
-  scan_id: number;
-  path: string;
-  message: string;
-  created_at: string;
-}
-
-export interface PathNode {
+/** One item in the tree. Only the folder asked for and its direct children list their contents. */
+export interface TreeNode {
   path: string;
   name: string;
   entry_type: EntryType;
   size_bytes: number;
-  apparent_size_bytes: number;
   file_count: number;
   child_count: number;
   modified_at: string | null;
   freshness: Freshness;
-  source_scan_id: number | null;
+  /** Null unless comparing with another scan. */
+  previous_size_bytes: number | null;
+  /** Largest first, and limited to the largest few. */
+  children: TreeNode[];
+  /** Everything in this folder that is not in `children`. */
+  other: { count: number; size_bytes: number; previous_size_bytes: number | null } | null;
 }
 
-export interface EffectiveScan {
-  requested_scan_id: number | null;
-  current_scan: Scan | null;
-  previous_scan: Scan | null;
-  progress: ScanProgress | null;
-}
-
-export interface DiffSummary {
-  path: string;
-  from_scan_id: number;
-  to_scan_id: number;
-  previous_size_bytes: number;
-  current_size_bytes: number;
-  size_delta_bytes: number;
-  previous_file_count: number;
-  current_file_count: number;
-  file_count_delta: number;
-}
-
-export interface OverviewResponse {
-  effective_scan: EffectiveScan;
+export interface TreeResponse {
   root_path: string;
-  summary: PathNode;
-  children: PathNode[];
-  comparison: DiffSummary | null;
-  issues: ScanIssue[];
-}
-
-export interface PathResponse {
-  effective_scan: EffectiveScan;
   path: string;
+  /** The completed scan shown, or null before the first one finishes. */
+  scan: Scan | null;
+  running_scan: Scan | null;
+  compare_scan: Scan | null;
   breadcrumbs: Array<{ path: string; name: string }>;
-  summary: PathNode;
-  children: PathNode[];
-  issues: ScanIssue[];
-}
-
-export interface TreemapResponse {
-  effective_scan: EffectiveScan;
-  path: string;
-  summary: PathNode;
-  children: PathNode[];
-}
-
-export interface ProgressResponse {
-  effective_scan: EffectiveScan;
-  issues: ScanIssue[];
-}
-
-export interface DiffResponse {
-  path: string;
-  summary: DiffSummary;
-  children: Array<{
-    path: string;
-    name: string;
-    entry_type: EntryType;
-    previous_size_bytes: number;
-    current_size_bytes: number;
-    size_delta_bytes: number;
-    previous_file_count: number;
-    current_file_count: number;
-    file_count_delta: number;
-  }>;
+  node: TreeNode;
 }
 
 export interface ScanListResponse {
@@ -121,13 +55,21 @@ export interface RunScanResponse {
   queued: boolean;
 }
 
-async function apiFetch<T>(path: string): Promise<T> {
-  const response = await fetchSignedIn(path);
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(body || `${response.status} ${response.statusText}`);
+/** Reads the response, or throws an error with the server's own explanation. */
+async function readJson<T>(response: Response): Promise<T> {
+  if (response.ok) return (await response.json()) as T;
+  const body = await response.text();
+  let message = body;
+  try {
+    message = JSON.parse(body).error ?? body;
+  } catch {
+    // Not from the API, so show it as it is.
   }
-  return (await response.json()) as T;
+  throw new Error(message || `${response.status} ${response.statusText}`);
+}
+
+async function apiFetch<T>(path: string): Promise<T> {
+  return readJson<T>(await fetchSignedIn(path));
 }
 
 export function listScans(rootPath?: string): Promise<ScanListResponse> {
@@ -136,52 +78,25 @@ export function listScans(rootPath?: string): Promise<ScanListResponse> {
   return apiFetch<ScanListResponse>(`/api/scans?${params.toString()}`);
 }
 
-export function runScan(rootPath?: string): Promise<RunScanResponse> {
-  return fetchSignedIn('/api/scans/run', {
+export async function runScan(rootPath?: string): Promise<RunScanResponse> {
+  const response = await fetchSignedIn('/api/scans/run', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ root_path: rootPath }),
-  }).then(async (response) => {
-    if (!response.ok) {
-      throw new Error(await response.text());
-    }
-    return (await response.json()) as RunScanResponse;
   });
+  return readJson<RunScanResponse>(response);
 }
 
-export function getOverview(rootPath?: string, scanId?: number): Promise<OverviewResponse> {
+export interface TreeQuery {
+  rootPath?: string;
+  path?: string;
+  scanId?: string;
+}
+
+export function getTree({ rootPath, path, scanId }: TreeQuery): Promise<TreeResponse> {
   const params = new URLSearchParams();
   if (rootPath) params.set('root_path', rootPath);
-  if (scanId) params.set('scan_id', String(scanId));
-  return apiFetch<OverviewResponse>(`/api/overview?${params.toString()}`);
+  if (path) params.set('path', path);
+  if (scanId) params.set('scan_id', scanId);
+  return apiFetch<TreeResponse>(`/api/tree?${params.toString()}`);
 }
-
-export function getPath(rootPath: string | undefined, path: string, scanId?: number): Promise<PathResponse> {
-  const params = new URLSearchParams();
-  params.set('path', path);
-  if (rootPath) params.set('root_path', rootPath);
-  if (scanId) params.set('scan_id', String(scanId));
-  return apiFetch<PathResponse>(`/api/path?${params.toString()}`);
-}
-
-export function getTreemap(rootPath: string | undefined, path: string, scanId?: number): Promise<TreemapResponse> {
-  const params = new URLSearchParams();
-  params.set('path', path);
-  if (rootPath) params.set('root_path', rootPath);
-  if (scanId) params.set('scan_id', String(scanId));
-  return apiFetch<TreemapResponse>(`/api/treemap?${params.toString()}`);
-}
-
-export function getProgress(scanId: number): Promise<ProgressResponse> {
-  return apiFetch<ProgressResponse>(`/api/scans/${scanId}/progress`);
-}
-
-export function getDiff(fromScan: number, toScan: number, path: string): Promise<DiffResponse> {
-  const params = new URLSearchParams({
-    from_scan: String(fromScan),
-    to_scan: String(toScan),
-    path,
-  });
-  return apiFetch<DiffResponse>(`/api/diff?${params.toString()}`);
-}
-

@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const frontendDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(frontendDir, '..');
+const port = process.env.ROOTED_E2E_PORT ?? '3000';
 const artifactsDir = path.join(repoRoot, '.artifacts', 'playwright');
 
 export default defineConfig({
@@ -18,13 +19,13 @@ export default defineConfig({
   reporter: [['list']],
   outputDir: path.join(artifactsDir, 'test-results'),
   use: {
-    baseURL: 'http://127.0.0.1:3000',
+    baseURL: `http://127.0.0.1:${port}`,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   webServer: {
     command: 'node ./e2e/start-rooted.mjs',
-    url: 'http://127.0.0.1:3000/api/scans',
+    url: `http://127.0.0.1:${port}/api/scans`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     cwd: frontendDir,
