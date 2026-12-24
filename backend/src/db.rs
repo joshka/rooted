@@ -7,6 +7,7 @@
 //! - [`disk_samples`] keeps how full each disk has been,
 //! - [`view`] combines the running and saved scans into what a root looks like,
 //! - [`changes`] names what grew or shrank between two scans,
+//! - [`history`] follows the size of one path over time,
 //! - [`tree`] builds the nested response for the treemap,
 //! - [`retention`] removes old scans,
 //! - this module keeps the scan records and builds the API responses.
@@ -16,6 +17,7 @@
 
 mod changes;
 pub mod disk_samples;
+pub mod history;
 mod items;
 pub mod retention;
 pub mod running;

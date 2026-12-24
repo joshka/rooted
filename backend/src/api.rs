@@ -9,14 +9,14 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::app::AppState;
 use crate::capacity;
 use crate::config::Root;
 use crate::domain::RunScanRequest;
-use crate::domain::{ChangesResponse, Scan, TreeResponse};
+use crate::domain::{ChangesResponse, HistoryResponse, Scan, TreeResponse};
 use crate::live::{self, StatusReader};
 use crate::scanner::queue::{Job, Requested};
 
@@ -48,6 +48,37 @@ pub struct CompareQuery {
     pub scan_id: Option<i64>,
     pub compare_scan_id: Option<i64>,
     pub path: Option<String>,
+}
+
+/// Query parameters for the size of a path over time.
+#[derive(Debug, Deserialize)]
+pub struct HistoryQuery {
+    pub root_path: Option<String>,
+    pub path: Option<String>,
+    #[serde(default)]
+    pub range: HistoryRange,
+}
+
+/// How far back to look.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+pub enum HistoryRange {
+    #[default]
+    #[serde(rename = "30d")]
+    Month,
+    #[serde(rename = "90d")]
+    Quarter,
+    #[serde(rename = "1y")]
+    Year,
+}
+
+impl HistoryRange {
+    fn days(self) -> i64 {
+        match self {
+            Self::Month => 30,
+            Self::Quarter => 90,
+            Self::Year => 365,
+        }
+    }
 }
 
 /// Query parameters for diff requests.
@@ -281,6 +312,24 @@ pub async fn changes(
         .map_err(ApiError::from)?
         .map(Json)
         .ok_or_else(|| ApiError::not_found(format!("no two scans to compare for {path}")))
+}
+
+/// Return the size of a path at each scan in a range.
+pub async fn history(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<HistoryQuery>,
+) -> Result<Json<HistoryResponse>, ApiError> {
+    let root_path = state
+        .resolve_root(query.root_path.as_deref())
+        .map_err(ApiError::from)?;
+    let path = query.path.unwrap_or_else(|| root_path.clone());
+    let since = Utc::now() - TimeDelta::days(query.range.days());
+    state
+        .repository
+        .history(&root_path, &path, since)
+        .map_err(ApiError::from)?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found(format!("no scan has {path}")))
 }
 
 /// Return a merged treemap view.

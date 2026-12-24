@@ -87,6 +87,28 @@ pub struct Item {
     pub changed_in: i64,
 }
 
+/// Find an item's identifier by name, whether or not it still exists.
+pub fn id(connection: &Connection, parent: ItemId, name: &str) -> rusqlite::Result<Option<ItemId>> {
+    connection
+        .prepare_cached("SELECT id FROM item WHERE parent_id = ?1 AND name = ?2")?
+        .query_row(params![parent, name], |row| row.get(0))
+        .optional()
+}
+
+/// Every scan in which an item changed, oldest first, with its size or `None` if it was removed.
+pub fn sizes(connection: &Connection, item: ItemId) -> rusqlite::Result<Vec<(i64, Option<u64>)>> {
+    connection
+        .prepare_cached("SELECT * FROM item_change WHERE item_id = ?1 ORDER BY scan_id")?
+        .query_map([item], |row| {
+            let state = State::read(row)?;
+            Ok((
+                row.get("scan_id")?,
+                state.exists().then_some(state.size_bytes),
+            ))
+        })?
+        .collect()
+}
+
 /// Find an item by name, including one that has been removed by then.
 pub fn child(
     connection: &Connection,
