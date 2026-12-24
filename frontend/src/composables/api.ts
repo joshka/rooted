@@ -114,7 +114,9 @@ export interface ScanListResponse {
 }
 
 export interface RunScanResponse {
-  scan: Scan;
+  /** Null when the scan has to wait for another one to finish. */
+  scan: Scan | null;
+  queued: boolean;
 }
 
 async function apiFetch<T>(path: string): Promise<T> {

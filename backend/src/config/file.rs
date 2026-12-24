@@ -13,6 +13,7 @@ use toml::Spanned;
 use super::Root;
 use crate::scanner::ScanRules;
 use crate::scanner::exclusions::{DEFAULT_EXCLUSIONS, Exclusions};
+use crate::scheduler::Schedule;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +31,7 @@ struct FileRoot {
     exclude: Option<Spanned<Vec<String>>>,
     #[serde(default)]
     cross_filesystems: bool,
+    schedule: Option<Spanned<String>>,
 }
 
 /// A root as written in the file, with the line its path is on.
@@ -76,6 +78,14 @@ pub fn parse(contents: &str) -> anyhow::Result<Vec<ParsedRoot>> {
                     .with_context(|| format!("line {line}: exclude"))?
             }
         };
+        let schedule = match entry.schedule {
+            None => Schedule::parse("daily")?,
+            Some(schedule) => {
+                let line = line_at(schedule.span().start);
+                Schedule::parse(schedule.get_ref())
+                    .with_context(|| format!("line {line}: schedule"))?
+            }
+        };
         roots.push(ParsedRoot {
             line,
             root: Root {
@@ -86,6 +96,7 @@ pub fn parse(contents: &str) -> anyhow::Result<Vec<ParsedRoot>> {
                     exclusions,
                     cross_filesystems: entry.cross_filesystems,
                 },
+                schedule,
             },
         });
     }

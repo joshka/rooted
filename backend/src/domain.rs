@@ -254,9 +254,3 @@ pub struct RunScanRequest {
     pub root_path: Option<String>,
     pub label: Option<String>,
 }
-
-/// Payload returned by `POST /api/scans/run`.
-#[derive(Clone, Debug, Serialize)]
-pub struct RunScanResponse {
-    pub scan: Scan,
-}

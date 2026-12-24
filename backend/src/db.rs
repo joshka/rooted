@@ -19,8 +19,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::domain::{
     Breadcrumb, DiffItem, DiffResponse, DiffSummary, EffectiveScan, Entry, EntryType, Freshness,
-    OverviewResponse, PathNode, PathResponse, ProgressResponse, RunScanResponse, Scan, ScanIssue,
-    ScanProgress, ScanStatus, TreemapResponse,
+    OverviewResponse, PathNode, PathResponse, ProgressResponse, Scan, ScanIssue, ScanProgress,
+    ScanStatus, TreemapResponse,
 };
 
 /// Single-process repository backed by one SQLite connection protected with a mutex.
@@ -473,17 +473,6 @@ impl Repository {
             path: path.to_string(),
             summary,
             children: items,
-        })
-    }
-
-    /// Helper used by the run-scan endpoint response.
-    pub fn run_scan_response(
-        &self,
-        root_path: &str,
-        label: Option<String>,
-    ) -> anyhow::Result<RunScanResponse> {
-        Ok(RunScanResponse {
-            scan: self.start_scan(root_path, label)?,
         })
     }
 

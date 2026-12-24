@@ -10,7 +10,8 @@ Query parameters:
 
 Returns:
 
-- configured roots, as paths in `configured_roots` and with `id`, `name` and `path` in `roots`
+- configured roots, as paths in `configured_roots` and in more detail in `roots`: `id`, `name`,
+  `path`, `last_scan` (the last completed one), `next_scan_at` and `queued`
 - scan list ordered by newest first
 
 ## `POST /api/scans/run`
@@ -24,7 +25,9 @@ Body:
 }
 ```
 
-Starts a new scan if no scan is already running for that root.
+Starts a scan and returns `{"scan": ..., "queued": false}`. Only one scan runs at a time, so while
+another root is being scanned it returns `{"scan": null, "queued": true}` and starts later. Returns
+`409` if the root is already being scanned or waiting.
 
 ## `POST /api/scans/:id/cancel`
 

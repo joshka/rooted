@@ -35,7 +35,8 @@ Do not expose the app directly to the internet without protection.
 - `ROOTED_SCAN_ROOTS`
 - `ROOTED_BIND_ADDR`
 - `ROOTED_STATIC_DIR`
-- `ROOTED_SCAN_INTERVAL_SECONDS`
+- `ROOTED_SCHEDULE`
+- `TZ`
 - `ROOTED_CROSS_FILESYSTEMS`
 - `ROOTED_SCAN_EXCLUDE`
 - `ROOTED_CONFIG`
@@ -69,6 +70,20 @@ Nothing below one of these is reached either. A USB disk at `/run/media/ann/disk
 It defaults to the usual snapshot folders, `.snapshot,.snapshots,#snapshot,.zfs`. Setting it replaces
 that list, so repeat those names if you still want them left out.
 
+## Scheduled Scans
+
+Each root is scanned daily at 03:00 unless told otherwise, so history builds up without any setup.
+`ROOTED_SCHEDULE`, or `schedule` in the config file, takes `hourly`, `daily`, `weekly` (Sundays at
+03:00), `off` or a five-field cron expression such as `0 */6 * * *`.
+
+Times are in the zone named by `TZ`, or else the system's, which is UTC in the container. A daily
+time that a daylight saving change skips runs just after the gap, and one it repeats runs once.
+
+Only one scan runs at a time, including manual ones; others wait their turn. If the server was off
+when a scan was due, it runs at startup when that was less than an hour ago.
+
+`ROOTED_SCAN_INTERVAL_SECONDS` still works for one more release, with a warning.
+
 ## Config File
 
 To name roots or give each one its own rules, set `ROOTED_CONFIG` to the path of a TOML file with one
@@ -86,6 +101,8 @@ path = "/scan/media"
 exclude = [".snapshot", ".snapshots", "#snapshot", ".zfs", "*.part"]
 # Optional, false by default.
 cross_filesystems = false
+# Optional, "daily" by default. See Scheduled Scans.
+schedule = "30 4 * * 1-5"
 
 [[root]]
 id = "home"
@@ -96,8 +113,8 @@ In a container, mount the file and name it, for example `./rooted.toml:/etc/root
 `ROOTED_CONFIG=/etc/rooted.toml`.
 
 The file replaces `ROOTED_SCAN_ROOTS`, `ROOTED_SCAN_EXCLUDE`, `ROOTED_CROSS_FILESYSTEMS` and
-`ROOTED_SCAN_INTERVAL_SECONDS`, so setting one of those as well stops startup. A mistake in the file
-also stops startup, with a message naming the line.
+`ROOTED_SCHEDULE`, so setting one of those (or `ROOTED_SCAN_INTERVAL_SECONDS`) as well stops
+startup. A mistake in the file also stops startup, with a message naming the line.
 
 With either method, a root may not be inside another root that would also count it. A separate disk
 mounted inside a root is fine unless the outer root crosses filesystems. A root that is missing at

@@ -11,6 +11,7 @@ mod db;
 mod domain;
 mod frontend;
 mod scanner;
+mod scheduler;
 
 #[cfg(test)]
 mod tests;
@@ -41,7 +42,7 @@ async fn main() -> anyhow::Result<()> {
 
     state.spawn_scheduler();
 
-    let running = Arc::clone(&state.running);
+    let queue = Arc::clone(&state.queue);
     let router = app::build_router(state)?;
     let addr: SocketAddr = config
         .bind_addr
@@ -56,7 +57,7 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(async move {
             shutdown.await;
             info!("shutting down");
-            running.stop_all();
+            queue.stop_all();
         })
         .await
         .context("run server")
