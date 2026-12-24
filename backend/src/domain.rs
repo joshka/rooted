@@ -209,6 +209,48 @@ pub struct TreemapResponse {
     pub small_files: SmallFiles,
 }
 
+/// Response payload for the nested treemap.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TreeResponse {
+    pub root_path: String,
+    pub path: String,
+    /// The completed scan being shown, or `None` before the first one.
+    pub scan: Option<Scan>,
+    /// The scan in progress, whose finished folders are shown in place of the completed scan's.
+    pub running_scan: Option<Scan>,
+    pub compare_scan: Option<Scan>,
+    pub breadcrumbs: Vec<Breadcrumb>,
+    pub node: TreeNode,
+}
+
+/// A file or folder with its largest children, down to a limited depth.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TreeNode {
+    pub path: String,
+    pub name: String,
+    pub entry_type: EntryType,
+    pub size_bytes: u64,
+    pub file_count: u64,
+    pub child_count: u64,
+    pub modified_at: Option<DateTime<Utc>>,
+    pub freshness: Freshness,
+    /// The size in the scan being compared with, or 0 if it did not exist then.
+    pub previous_size_bytes: Option<u64>,
+    /// Largest first. Always empty at the deepest level, where `child_count` tells whether there
+    /// is more.
+    pub children: Vec<Self>,
+    pub other: Option<OtherNodes>,
+}
+
+/// Everything in a folder that is not listed as a child of it.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct OtherNodes {
+    pub count: u64,
+    pub size_bytes: u64,
+    /// Includes items that have been deleted since.
+    pub previous_size_bytes: Option<u64>,
+}
+
 /// Scan progress endpoint payload.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProgressResponse {

@@ -90,6 +90,27 @@ Query parameters:
 
 Returns breadcrumbs, merged summary data, and merged direct children.
 
+## `GET /api/tree`
+
+Query parameters:
+
+- `root_path` optional configured root
+- `path` optional target path, defaulting to the root
+- `scan_id` optional specific scan, defaulting to the present
+- `compare_scan_id` optional completed scan of the same root, before or after the one shown
+
+Returns a folder with two levels of children in `node`:
+
+- `children` holds the largest, up to 40 and then 20 for each of those.
+- `other` covers the rest as one `count` and size, including files too small to be listed. It is null
+  if there is nothing else. `children` and `other` add up to the folder.
+- `previous_size_bytes` is the size in the compared scan, or 0 for something that did not exist then.
+  It is null when not comparing. Deleted items count towards the previous size of `other`.
+
+`scan` is the completed scan being shown, and `running_scan` the one in progress, if any. Both are
+null for a root that has never been scanned, and `node` is then empty. An unknown path or scan is a
+404.
+
 ## `GET /api/treemap`
 
 Same query parameters as `/api/path`.

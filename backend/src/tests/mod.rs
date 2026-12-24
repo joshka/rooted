@@ -14,3 +14,4 @@ mod scanner_tree;
 mod scanner_walk;
 mod scheduler;
 mod storage;
+mod tree;
