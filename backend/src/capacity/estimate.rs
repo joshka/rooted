@@ -1,16 +1,17 @@
 //! When a disk will be full, judged by how it has been filling.
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 
 use super::Capacity;
 use crate::db::disk_samples::DiskSample;
+use crate::time::days;
 
 /// How far back the trend looks.
-pub const WINDOW: TimeDelta = TimeDelta::days(30);
+pub const WINDOW: SignedDuration = days(30);
 
 /// The least history that says anything.
-const MINIMUM: TimeDelta = TimeDelta::days(7);
+const MINIMUM: SignedDuration = days(7);
 
 /// Anything further off than this is only "more than a year".
 const YEAR_DAYS: f64 = 365.0;
@@ -89,23 +90,28 @@ pub fn estimate(history: &[DiskSample], latest: Capacity) -> Option<Estimate> {
 ///
 /// Sizes within 5% count as the same disk, because the total of a ZFS dataset or a Btrfs volume
 /// moves a little by itself.
-fn daily(history: &[DiskSample], total_bytes: u64) -> Vec<(DateTime<Utc>, f64)> {
+fn daily(history: &[DiskSample], total_bytes: u64) -> Vec<(Timestamp, f64)> {
     let same_size = |sample: &&DiskSample| {
         sample.capacity.total_bytes.abs_diff(total_bytes) <= total_bytes / 20
     };
-    let mut days: Vec<(DateTime<Utc>, f64)> = Vec::new();
+    let mut days: Vec<(Timestamp, f64)> = Vec::new();
     for sample in history.iter().filter(same_size) {
         let point = (sample.taken_at, sample.capacity.used_bytes as f64);
         match days.last_mut() {
-            Some(last) if last.0.date_naive() == point.0.date_naive() => *last = point,
+            Some(last) if utc_day(last.0) == utc_day(point.0) => *last = point,
             _ => days.push(point),
         }
     }
     days
 }
 
-fn in_days(time: TimeDelta) -> f64 {
-    time.num_seconds() as f64 / 86_400.0
+/// The number of the day that `time` falls in, in UTC.
+fn utc_day(time: Timestamp) -> i64 {
+    time.as_second().div_euclid(86_400)
+}
+
+fn in_days(time: SignedDuration) -> f64 {
+    time.as_secs() as f64 / 86_400.0
 }
 
 fn median(mut values: Vec<f64>) -> Option<f64> {
@@ -127,11 +133,11 @@ mod tests {
 
     /// One sample a day, with the given gigabytes used of 1000.
     fn history(used: impl IntoIterator<Item = u64>) -> Vec<DiskSample> {
-        let start = DateTime::from_timestamp(1_800_000_000, 0).unwrap();
+        let start = Timestamp::from_second(1_800_000_000).unwrap();
         used.into_iter()
             .zip(0..)
             .map(|(used, day)| DiskSample {
-                taken_at: start + TimeDelta::days(day),
+                taken_at: start + days(day),
                 capacity: capacity(used),
             })
             .collect()

@@ -16,7 +16,7 @@ fn progress_endpoint_context_returns_live_counters() {
         files_processed: 2,
         dirs_processed: 1,
         bytes_observed: 99,
-        updated_at: chrono::Utc::now(),
+        updated_at: jiff::Timestamp::now(),
     };
 
     let progress = repo.progress("/scan", Some(scan.id)).unwrap();

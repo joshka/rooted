@@ -148,7 +148,7 @@ fn every_total_above_an_unreadable_folder_is_marked() {
     let points = fixture.repository.history(
         &fixture.path(""),
         &fixture.path("a"),
-        chrono::DateTime::UNIX_EPOCH,
+        jiff::Timestamp::UNIX_EPOCH,
     );
     let points = points.unwrap().unwrap().points.into_iter();
     let counts: Vec<_> = points.map(|point| point.unreadable_count).collect();

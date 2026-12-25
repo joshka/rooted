@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::path::{Component, Path};
 use std::sync::RwLockReadGuard;
 
-use chrono::DateTime;
+use jiff::Timestamp;
 use rusqlite::Connection;
 
 use super::items::{self, Item, ItemId, Kind, NO_PARENT, State};
@@ -356,7 +356,9 @@ fn path_node(
         file_count: state.file_count,
         child_count: state.child_count,
         unreadable_count: state.unreadable_count,
-        modified_at: state.modified_at.and_then(DateTime::from_timestamp_millis),
+        modified_at: state
+            .modified_at
+            .and_then(|time| Timestamp::from_millisecond(time).ok()),
         freshness,
         source_scan_id: Some(scan_id),
     }

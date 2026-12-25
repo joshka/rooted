@@ -9,7 +9,7 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::app::AppState;
@@ -24,6 +24,7 @@ use crate::domain::{
 use crate::live::{self, StatusReader};
 use crate::scanner::partial;
 use crate::scanner::queue::{Job, Requested};
+use crate::time::days;
 
 /// Query parameters shared by endpoints that can target a specific root or scan.
 #[derive(Debug, Deserialize)]
@@ -112,7 +113,7 @@ struct RootStatus<'a> {
     root: &'a Root,
     /// The last completed scan, whose start and end give how long it took.
     last_scan: Option<Scan>,
-    next_scan_at: Option<DateTime<Utc>>,
+    next_scan_at: Option<Timestamp>,
     queued: bool,
 }
 
@@ -395,7 +396,7 @@ pub async fn history(
         .resolve_root(query.root_path.as_deref())
         .map_err(ApiError::from)?;
     let path = query.path.unwrap_or_else(|| root_path.clone());
-    let since = Utc::now() - TimeDelta::days(query.range.days());
+    let since = Timestamp::now() - days(query.range.days());
     state
         .repository
         .history(&root_path, &path, since)
@@ -478,7 +479,7 @@ pub async fn diff(
 pub async fn disks(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let disks = capacity::disks(&state.repository, &state.config.roots, Utc::now())
+    let disks = capacity::disks(&state.repository, &state.config.roots, Timestamp::now())
         .map_err(ApiError::from)?;
     Ok(Json(serde_json::json!({ "disks": disks })))
 }

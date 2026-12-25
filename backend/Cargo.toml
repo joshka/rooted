@@ -10,18 +10,18 @@ repository = "https://github.com/joshka/rooted"
 anyhow = "1.0.100"
 axum = { version = "0.8.6", features = ["macros"] }
 axum-extra = { version = "0.12.6", features = ["cookie-signed", "cookie-private"] }
-chrono = { version = "0.4.42", features = ["serde"] }
-chrono-tz = "0.10.4"
 cookie = { version = "0.18", features = ["key-expansion"] }
-croner = "5.1.0"
+croner = { version = "5.1.0", default-features = false, features = ["jiff", "std"] }
 dua-core = "=7.1.0"
 futures-util = { version = "0.3.31", default-features = false }
 globset = "0.4.16"
 iana-time-zone = "0.1.65"
+# Time zones are built in too, for systems without their own files.
+jiff = { version = "1.1", features = ["serde", "tzdb-bundle-always"] }
 openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest"] }
 rand = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
-rusqlite = { version = "0.44.0", features = ["bundled", "chrono", "fallible_uint"] }
+rusqlite = { version = "0.44.0", features = ["bundled", "fallible_uint", "jiff"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
 subtle = "2.6.1"

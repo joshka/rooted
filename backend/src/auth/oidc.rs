@@ -9,7 +9,7 @@ use anyhow::{Context, anyhow, bail};
 use axum::http::HeaderMap;
 use axum_extra::extract::PrivateCookieJar;
 use axum_extra::extract::cookie::{Cookie, Key, SameSite};
-use chrono::{TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use openidconnect::core::{
     CoreAuthDisplay, CoreAuthPrompt, CoreAuthenticationFlow, CoreClientAuthMethod,
     CoreErrorResponseType, CoreGenderClaim, CoreJsonWebKey, CoreJweContentEncryptionAlgorithm,
@@ -39,7 +39,7 @@ const PROVIDER_TIMEOUT: Duration = Duration::from_secs(10);
 /// noticed, but enough that a burst of visitors does not become a burst of requests.
 const METADATA_LIFETIME: Duration = Duration::from_secs(60);
 /// How long someone has to finish signing in at the provider.
-const FLOW_LIFETIME: TimeDelta = TimeDelta::minutes(10);
+const FLOW_LIFETIME: SignedDuration = SignedDuration::from_mins(10);
 
 /// Claims beyond the standard ones.
 #[derive(Debug, Default, Deserialize, Serialize)]
@@ -183,7 +183,7 @@ impl Oidc {
             nonce,
             verifier,
             next,
-            expires_at: (Utc::now() + FLOW_LIFETIME).timestamp(),
+            expires_at: (Timestamp::now() + FLOW_LIFETIME).as_second(),
         };
         let cookie = self.flow_cookie(&flow.state, serde_json::to_string(&flow)?, FLOW_LIFETIME);
         Ok((
@@ -204,7 +204,7 @@ impl Oidc {
             .get(&flow_cookie_name(&state))
             .and_then(|cookie| serde_json::from_str::<Flow>(cookie.value()).ok())
             .filter(|flow| bool::from(flow.state.as_bytes().ct_eq(state.as_bytes())))
-            .filter(|flow| Utc::now().timestamp() < flow.expires_at)
+            .filter(|flow| Timestamp::now().as_second() < flow.expires_at)
             .ok_or(Refusal::StartAgain)?;
         if let Some(error) = callback.error {
             return Err(anyhow!("the provider answered {error:?}").into());
@@ -215,7 +215,7 @@ impl Oidc {
         if !person.is_allowed(&self.settings) {
             return Err(Refusal::NotAllowed);
         }
-        let clear = self.flow_cookie(&state, String::new(), TimeDelta::zero());
+        let clear = self.flow_cookie(&state, String::new(), SignedDuration::ZERO);
         let jar = PrivateCookieJar::new(self.flow_key.clone()).add(clear);
         Ok((jar, flow.next))
     }
@@ -302,7 +302,7 @@ impl Oidc {
         .set_auth_type(auth_type)
     }
 
-    fn flow_cookie(&self, state: &str, value: String, max_age: TimeDelta) -> Cookie<'static> {
+    fn flow_cookie(&self, state: &str, value: String, max_age: SignedDuration) -> Cookie<'static> {
         // Lax, not Strict, because the person comes back by a link from another site.
         Cookie::build((flow_cookie_name(state), value))
             .path(CALLBACK_PATH)

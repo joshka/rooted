@@ -7,18 +7,18 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use anyhow::Context;
-use chrono::{DateTime, TimeDelta, Utc};
-use chrono_tz::Tz;
 use croner::Cron;
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 
 /// A scan missed by less than this while the server was off runs at startup.
-const CATCH_UP: TimeDelta = TimeDelta::hours(1);
+const CATCH_UP: SignedDuration = SignedDuration::from_hours(1);
 
 /// A clock that moves back by more than this was wrong before, so the timetable starts again.
 ///
 /// Smaller steps, including the end of daylight saving, keep the next time already chosen, so that
 /// nothing runs twice.
-const CLOCK_RESET: TimeDelta = TimeDelta::hours(25);
+const CLOCK_RESET: SignedDuration = SignedDuration::from_hours(25);
 
 /// How often one root is scanned by itself.
 #[derive(Clone, Debug)]
@@ -27,7 +27,7 @@ pub enum Schedule {
     /// A cron expression, read in the configured time zone.
     Cron(Box<Cron>),
     /// The older `ROOTED_SCAN_INTERVAL_SECONDS`, counted from the previous scan.
-    Every(TimeDelta),
+    Every(SignedDuration),
 }
 
 impl Schedule {
@@ -49,24 +49,19 @@ impl Schedule {
     }
 
     /// The first time the schedule is due after `after`.
-    pub fn next_after(&self, after: DateTime<Utc>, zone: Tz) -> Option<DateTime<Utc>> {
+    pub fn next_after(&self, after: Timestamp, zone: &TimeZone) -> Option<Timestamp> {
         match self {
             Self::Off => None,
             Self::Cron(cron) => cron
-                .find_next_occurrence(&after.with_timezone(&zone), false)
+                .find_next_occurrence(&after.to_zoned_datetime(zone.clone()), false)
                 .ok()
-                .map(|next| next.with_timezone(&Utc)),
-            Self::Every(interval) => after.checked_add_signed(*interval),
+                .map(|next| next.timestamp()),
+            Self::Every(interval) => after.checked_add(*interval).ok(),
         }
     }
 
     /// When to run first after starting at `now`, given when the root was last scanned.
-    fn first(
-        &self,
-        now: DateTime<Utc>,
-        zone: Tz,
-        last: Option<DateTime<Utc>>,
-    ) -> Option<DateTime<Utc>> {
+    fn first(&self, now: Timestamp, zone: &TimeZone, last: Option<Timestamp>) -> Option<Timestamp> {
         if let Self::Every(_) = self {
             return match last {
                 Some(last) => self.next_after(last, zone).map(|next| next.max(now)),
@@ -90,30 +85,30 @@ impl Schedule {
 /// The next scheduled time of every root.
 #[derive(Debug)]
 pub struct Timetable {
-    zone: Tz,
+    zone: TimeZone,
     roots: Vec<Planned>,
-    seen: DateTime<Utc>,
+    seen: Timestamp,
 }
 
 #[derive(Debug)]
 struct Planned {
     path: PathBuf,
     schedule: Schedule,
-    next: Option<DateTime<Utc>>,
+    next: Option<Timestamp>,
 }
 
 impl Timetable {
     /// Plan each root, with `last` saying when it was last scanned.
     pub fn new(
         roots: impl IntoIterator<Item = (PathBuf, Schedule)>,
-        zone: Tz,
-        now: DateTime<Utc>,
-        last: impl Fn(&Path) -> Option<DateTime<Utc>>,
+        zone: TimeZone,
+        now: Timestamp,
+        last: impl Fn(&Path) -> Option<Timestamp>,
     ) -> Self {
         let roots = roots
             .into_iter()
             .map(|(path, schedule)| Planned {
-                next: schedule.first(now, zone, last(&path)),
+                next: schedule.first(now, &zone, last(&path)),
                 path,
                 schedule,
             })
@@ -126,36 +121,36 @@ impl Timetable {
     }
 
     /// The roots that are due at `now`. Each is planned again from `now`, however late it is.
-    pub fn due(&mut self, now: DateTime<Utc>) -> Vec<PathBuf> {
+    pub fn due(&mut self, now: Timestamp) -> Vec<PathBuf> {
         let reset = self.seen - now > CLOCK_RESET;
         self.seen = now;
         let mut due = Vec::new();
         for root in &mut self.roots {
             if reset {
-                root.next = root.schedule.next_after(now, self.zone);
+                root.next = root.schedule.next_after(now, &self.zone);
             } else if root.next.is_some_and(|next| next <= now) {
                 due.push(root.path.clone());
-                root.next = root.schedule.next_after(now, self.zone);
+                root.next = root.schedule.next_after(now, &self.zone);
             }
         }
         due
     }
 
     /// When a root is next due, if it has a schedule.
-    pub fn next(&self, path: &Path) -> Option<DateTime<Utc>> {
+    pub fn next(&self, path: &Path) -> Option<Timestamp> {
         self.roots.iter().find(|root| root.path == path)?.next
     }
 }
 
 /// The time zone schedules are read in: `TZ` if set, else the system's, else UTC.
-pub fn time_zone(tz: Option<&str>) -> anyhow::Result<Tz> {
+pub fn time_zone(tz: Option<&str>) -> anyhow::Result<TimeZone> {
     match tz.map(|tz| tz.trim_start_matches(':')) {
-        Some(name) => name.parse().map_err(|_| {
+        Some(name) => TimeZone::get(name).map_err(|_| {
             anyhow::anyhow!("TZ={name:?} is not a time zone name such as Europe/Oslo")
         }),
         None => Ok(iana_time_zone::get_timezone()
             .ok()
-            .and_then(|name| name.parse().ok())
-            .unwrap_or(Tz::UTC)),
+            .and_then(|name| TimeZone::get(&name).ok())
+            .unwrap_or(TimeZone::UTC)),
     }
 }

@@ -1,6 +1,6 @@
 //! The size of one path at every kept scan.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::Connection;
 
 use super::Repository;
@@ -20,7 +20,7 @@ impl Repository {
         &self,
         root_path: &str,
         path: &str,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> anyhow::Result<Option<HistoryResponse>> {
         self.read(|connection| {
             let mut points = scans_since(connection, root_path, since)?;
@@ -40,7 +40,7 @@ impl Repository {
 fn scans_since(
     connection: &Connection,
     root_path: &str,
-    since: DateTime<Utc>,
+    since: Timestamp,
 ) -> anyhow::Result<Vec<HistoryPoint>> {
     let points = connection
         .prepare_cached(

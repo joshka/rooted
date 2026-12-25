@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use openidconnect::url::Url;
 use serde::Serialize;
 use tracing::{error, info, warn};
@@ -81,7 +81,7 @@ pub struct Message {
     folder: String,
     /// Where to see it, if `ROOTED_PUBLIC_URL` is set.
     url: Option<String>,
-    time: DateTime<Utc>,
+    time: Timestamp,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -165,7 +165,7 @@ impl Alerts {
     pub(crate) async fn check(self: &Arc<Self>, state: &Arc<AppState>) -> anyhow::Result<()> {
         let (alerts, shared) = (Arc::clone(self), Arc::clone(state));
         let pending = tokio::task::spawn_blocking(move || {
-            alerts.pending(&shared.repository, &shared.config.roots, Utc::now())
+            alerts.pending(&shared.repository, &shared.config.roots, Timestamp::now())
         })
         .await??;
         for event in pending {
@@ -186,7 +186,7 @@ impl Alerts {
         &self,
         repository: &Repository,
         roots: &[Root],
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> anyhow::Result<Vec<Pending>> {
         let mut pending = Vec::new();
         for root in roots {
@@ -203,7 +203,7 @@ impl Alerts {
         &self,
         repository: &Repository,
         root: &str,
-        now: DateTime<Utc>,
+        now: Timestamp,
         pending: &mut Vec<Pending>,
     ) -> anyhow::Result<()> {
         let key = format!("scan:{root}");
@@ -231,7 +231,7 @@ impl Alerts {
         Ok(())
     }
 
-    fn failed(&self, scan: &Scan, now: DateTime<Utc>) -> Message {
+    fn failed(&self, scan: &Scan, now: Timestamp) -> Message {
         let error = scan.error_message.as_deref().unwrap_or("unknown error");
         let folder = scan.partial_path.as_deref().unwrap_or(&scan.root_path);
         let text = format!("The scan of {folder} failed: {error}");
@@ -243,7 +243,7 @@ impl Alerts {
         &self,
         repository: &Repository,
         scan: &Scan,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> anyhow::Result<Vec<Message>> {
         let root = &scan.root_path;
         let Some(found) = repository.changes(root, root, Some(scan.id), None)? else {
@@ -271,7 +271,7 @@ impl Alerts {
         &self,
         repository: &Repository,
         disk: &Disk,
-        now: DateTime<Utc>,
+        now: Timestamp,
         pending: &mut Vec<Pending>,
     ) -> anyhow::Result<()> {
         let Some(root) = disk.roots.first().and_then(|root| root.to_str()) else {
@@ -320,7 +320,7 @@ impl Alerts {
         message: String,
         root: &str,
         folder: &str,
-        time: DateTime<Utc>,
+        time: Timestamp,
     ) -> Message {
         let url = self.public_url.clone().map(|mut url| {
             url.query_pairs_mut().append_pair("root_path", root);
@@ -343,7 +343,7 @@ impl Alerts {
     /// Send a message that only shows the webhook works.
     pub async fn send_test(&self) -> anyhow::Result<()> {
         let text = "This is a test alert from rooted".to_string();
-        let message = self.message(Event::Test, text, "", "", Utc::now());
+        let message = self.message(Event::Test, text, "", "", Timestamp::now());
         self.attempt(&message).await
     }
 

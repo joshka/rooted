@@ -3,22 +3,23 @@
 //! Every sample is kept for a week, and then the last one of each day.
 
 use anyhow::Context;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::Repository;
 use crate::capacity::Capacity;
+use crate::time::days;
 
 /// How long every sample is kept.
-const KEEP_ALL: TimeDelta = TimeDelta::days(7);
+const KEEP_ALL: SignedDuration = days(7);
 
 /// How long one sample a day is kept.
-const KEEP_DAILY: TimeDelta = TimeDelta::days(365);
+const KEEP_DAILY: SignedDuration = days(365);
 
 /// One measurement of a disk.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DiskSample {
-    pub taken_at: DateTime<Utc>,
+    pub taken_at: Timestamp,
     pub capacity: Capacity,
 }
 
@@ -29,7 +30,7 @@ impl Repository {
     pub fn add_disk_sample(
         &self,
         root_path: &str,
-        taken_at: DateTime<Utc>,
+        taken_at: Timestamp,
         capacity: Capacity,
     ) -> anyhow::Result<()> {
         let mut writer = self.writer()?;
@@ -40,7 +41,7 @@ impl Repository {
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 root_path,
-                taken_at.timestamp(),
+                taken_at.as_second(),
                 capacity.total_bytes,
                 capacity.used_bytes,
                 capacity.available_bytes,
@@ -55,8 +56,8 @@ impl Repository {
              )",
             params![
                 root_path,
-                (taken_at - KEEP_ALL).timestamp(),
-                (taken_at - KEEP_DAILY).timestamp(),
+                (taken_at - KEEP_ALL).as_second(),
+                (taken_at - KEEP_DAILY).as_second(),
             ],
         )?;
         transaction.commit().context("save a disk sample")
@@ -79,7 +80,7 @@ impl Repository {
     pub fn disk_samples(
         &self,
         root_path: &str,
-        since: DateTime<Utc>,
+        since: Timestamp,
     ) -> anyhow::Result<Vec<DiskSample>> {
         self.read(|connection| {
             let sql = format!(
@@ -88,7 +89,7 @@ impl Repository {
             );
             let mut statement = connection.prepare(&sql)?;
             let samples = statement
-                .query_map(params![root_path, since.timestamp()], read_sample)?
+                .query_map(params![root_path, since.as_second()], read_sample)?
                 .collect::<rusqlite::Result<_>>()?;
             Ok(samples)
         })
@@ -98,8 +99,8 @@ impl Repository {
 fn read_sample(row: &Row<'_>) -> rusqlite::Result<DiskSample> {
     let seconds = row.get(0)?;
     Ok(DiskSample {
-        taken_at: DateTime::from_timestamp(seconds, 0)
-            .ok_or(rusqlite::Error::IntegralValueOutOfRange(0, seconds))?,
+        taken_at: Timestamp::from_second(seconds)
+            .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(0, seconds))?,
         capacity: Capacity {
             total_bytes: row.get(1)?,
             used_bytes: row.get(2)?,
@@ -116,7 +117,7 @@ mod tests {
     fn old_samples_are_thinned_to_one_a_day() {
         let temp = tempfile::tempdir().unwrap();
         let repository = Repository::open(&temp.path().join("rooted.db")).unwrap();
-        let start = DateTime::from_timestamp(86_400 * 20_000, 0).unwrap();
+        let start = Timestamp::from_second(86_400 * 20_000).unwrap();
         let sample = |time, used| {
             let capacity = Capacity {
                 total_bytes: 100,
@@ -126,9 +127,9 @@ mod tests {
             repository.add_disk_sample("/a", time, capacity).unwrap();
         };
         for hour in 0..24 {
-            sample(start + TimeDelta::hours(hour), hour as u64);
+            sample(start + SignedDuration::from_hours(hour), hour as u64);
         }
-        let week_later = start + TimeDelta::days(9);
+        let week_later = start + days(9);
         sample(week_later, 50);
 
         let kept = repository.disk_samples("/a", start).unwrap();

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
-use chrono::Utc;
+use jiff::Timestamp;
 use tempfile::tempdir;
 use tower::ServiceExt;
 
@@ -36,7 +36,7 @@ async fn metrics_report_the_disk_and_the_last_scan() {
     let body = fetch(&state).await;
     assert_eq!(body, "", "nothing is known before the first scan or sample");
 
-    crate::capacity::sample(&repository, &state.config.roots, Utc::now());
+    crate::capacity::sample(&repository, &state.config.roots, Timestamp::now());
     let scan = repository
         .start_scan(&scan_root.to_string_lossy(), None)
         .unwrap();

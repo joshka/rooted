@@ -42,7 +42,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use anyhow::{Context, anyhow, ensure};
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use tracing::error;
 
@@ -56,6 +56,7 @@ use crate::domain::{
     SmallFiles, TreemapResponse,
 };
 use crate::scanner::cancel::CancelFlag;
+use crate::time::days;
 
 /// What is stored, and for how long.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -131,7 +132,7 @@ impl Repository {
                  SET status = 'abandoned', completed_at = ?1,
                      error_message = COALESCE(error_message, 'process exited before scan finished')
                  WHERE status = 'running'",
-                [Utc::now().to_rfc3339()],
+                [Timestamp::now().to_string()],
             )
             .context("mark running scans abandoned")?;
         Ok(())
@@ -152,14 +153,14 @@ impl Repository {
         partial_path: Option<&str>,
         label: Option<String>,
     ) -> anyhow::Result<Scan> {
-        let started_at = Utc::now();
+        let started_at = Timestamp::now();
         let id = {
             let writer = self.writer()?;
             writer
                 .execute(
                     "INSERT INTO scan (root_path, started_at, status, label, partial_path)
                      VALUES (?1, ?2, 'running', ?3, ?4)",
-                    params![root_path, started_at.to_rfc3339(), label, partial_path],
+                    params![root_path, started_at.to_string(), label, partial_path],
                 )
                 .context("insert scan")?;
             writer.last_insert_rowid()
@@ -247,7 +248,7 @@ impl Repository {
         self.running()?.remove(&scan_id);
 
         // The scan itself is safe by now, and the next one tries this again.
-        if let Err(error) = self.remove_expired_scans(&scan.root_path, Utc::now()) {
+        if let Err(error) = self.remove_expired_scans(&scan.root_path, Timestamp::now()) {
             error!(
                 "unable to remove old scans of {}: {error:#}",
                 scan.root_path
@@ -275,7 +276,7 @@ impl Repository {
     }
 
     /// Remove a root's scans that are no longer kept under the retention rules.
-    pub fn remove_expired_scans(&self, root_path: &str, now: DateTime<Utc>) -> anyhow::Result<()> {
+    pub fn remove_expired_scans(&self, root_path: &str, now: Timestamp) -> anyhow::Result<()> {
         let retention = self.rules.retention;
         let completed: Vec<_> = self
             .list_scans(Some(root_path))?
@@ -302,7 +303,7 @@ impl Repository {
         let mut writer = self.writer()?;
         let transaction = writer.transaction()?;
         retention::remove_scans(&transaction, root_path, &expired)?;
-        let cutoff = now - TimeDelta::days(retention.keep_all_days.into());
+        let cutoff = now.saturating_sub(days(retention.keep_all_days.into()))?;
         retention::remove_leftovers(&transaction, root_path, cutoff)?;
         transaction.commit().context("remove old scans")
     }
@@ -621,7 +622,7 @@ fn finish(
             params![
                 scan_id,
                 status.as_str(),
-                Utc::now().to_rfc3339(),
+                Timestamp::now().to_string(),
                 error_message
             ],
         )

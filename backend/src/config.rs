@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use anyhow::{Context, anyhow, bail};
-use chrono::TimeDelta;
-use chrono_tz::Tz;
+use jiff::SignedDuration;
+use jiff::tz::TimeZone;
 use serde::Serialize;
 use tracing::warn;
 
@@ -80,7 +80,7 @@ pub struct Config {
     /// Optional directory that contains Vite build output served in production.
     pub static_dir: Option<PathBuf>,
     /// The time zone schedules are read in.
-    pub time_zone: Tz,
+    pub time_zone: TimeZone,
     /// Which files and scans are kept in the database.
     pub storage_rules: StorageRules,
 }
@@ -190,7 +190,7 @@ fn env_schedule(schedule: Option<String>, interval: Option<String>) -> anyhow::R
         .parse()
         .ok()
         .filter(|seconds| *seconds > 0)
-        .and_then(TimeDelta::try_seconds)
+        .map(SignedDuration::from_secs)
         .with_context(|| {
             format!("ROOTED_SCAN_INTERVAL_SECONDS={interval} is not a number of seconds above 0")
         })?;

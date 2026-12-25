@@ -1,7 +1,7 @@
 //! The stored figures that metrics and alerts report about a root.
 
 use anyhow::Context;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::{OptionalExtension, params};
 
 use super::{Repository, latest_scan};
@@ -25,8 +25,8 @@ pub struct CompletedScan {
 
 #[derive(Clone, Copy, Debug)]
 pub struct EndedScan {
-    pub started_at: DateTime<Utc>,
-    pub completed_at: Option<DateTime<Utc>>,
+    pub started_at: Timestamp,
+    pub completed_at: Option<Timestamp>,
     pub completed: bool,
 }
 

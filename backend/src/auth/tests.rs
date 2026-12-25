@@ -10,10 +10,10 @@ use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{TimeDelta, Utc};
 use ed25519_dalek::SigningKey;
 use ed25519_dalek::pkcs8::EncodePrivateKey;
 use ed25519_dalek::pkcs8::spki::der::pem::LineEnding;
+use jiff::{SignedDuration, Timestamp};
 use openidconnect::core::{
     CoreEdDsaPrivateSigningKey, CoreGenderClaim, CoreJsonWebKeySet,
     CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm,
@@ -173,7 +173,7 @@ async fn every_route_needs_a_genuine_and_current_session() {
     assert_locked_out(&app, "").await;
 
     let secret = load_or_create_secret(&folder.path().join("session.key")).unwrap();
-    let expiry = Utc::now() + TimeDelta::hours(1);
+    let expiry = Timestamp::now() + SignedDuration::from_hours(1);
     let session = |keys: &SessionKeys, expires_at| {
         use axum::response::IntoResponse;
         let jar = keys.sign_in_until(Method::Password, false, expires_at);
@@ -183,11 +183,11 @@ async fn every_route_needs_a_genuine_and_current_session() {
     let genuine = session(&ours, expiry);
     assert!(is_signed_in(&app, &genuine).await);
 
-    let expired = session(&ours, Utc::now() - TimeDelta::seconds(1));
+    let expired = session(&ours, Timestamp::now() - SignedDuration::from_secs(1));
     let other_secret = session(&SessionKeys::new(&[7; 32], &load()), expiry);
     // Keep the signature but claim a later expiry.
-    let time = expiry.timestamp().to_string();
-    let later = (expiry.timestamp() + 1).to_string();
+    let time = expiry.as_second().to_string();
+    let later = (expiry.as_second() + 1).to_string();
     let altered = genuine.replace(&time, &later);
     assert_ne!(altered, genuine);
     let unsigned = format!("rooted_session={time}");
@@ -383,7 +383,7 @@ struct Answers {
     issuer: Option<String>,
     audience: String,
     nonce: Option<String>,
-    expires_in: TimeDelta,
+    expires_in: SignedDuration,
     signing_key: [u8; 32],
     email_verified: bool,
     groups: Vec<String>,
@@ -400,7 +400,7 @@ impl Default for Answers {
             issuer: None,
             audience: "rooted".into(),
             nonce: None,
-            expires_in: TimeDelta::minutes(5),
+            expires_in: SignedDuration::from_mins(5),
             signing_key: PROVIDER_KEY,
             email_verified: true,
             groups: vec!["family".into()],
@@ -495,8 +495,12 @@ async fn token(
     let claims = IdTokenClaims::new(
         IssuerUrl::new(answers.issuer.unwrap_or_else(|| provider.issuer.clone())).unwrap(),
         vec![Audience::new(answers.audience)],
-        Utc::now() + answers.expires_in,
-        Utc::now(),
+        // These are chrono times, which openidconnect uses.
+        (Timestamp::now() + answers.expires_in)
+            .to_string()
+            .parse()
+            .unwrap(),
+        Timestamp::now().to_string().parse().unwrap(),
         standard,
         extra,
     )
@@ -618,7 +622,7 @@ async fn untrustworthy_id_tokens_are_refused() {
         (
             "expiry",
             Answers {
-                expires_in: TimeDelta::minutes(-5),
+                expires_in: SignedDuration::from_mins(-5),
                 ..Answers::default()
             },
         ),

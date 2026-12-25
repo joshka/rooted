@@ -34,7 +34,7 @@ async fn endpoints_return_json() {
         }],
         bind_addr: "127.0.0.1:0".into(),
         static_dir: None,
-        time_zone: chrono_tz::Tz::UTC,
+        time_zone: jiff::tz::TimeZone::UTC,
         storage_rules: StorageRules::default(),
     };
     let state = Arc::new(AppState::new(config, Arc::clone(&repository)));
