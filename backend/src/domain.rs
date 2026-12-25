@@ -321,6 +321,31 @@ pub struct Rescan {
     pub completed_at: DateTime<Utc>,
 }
 
+/// A file or folder found by a search.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SearchHit {
+    pub path: String,
+    pub name: String,
+    pub entry_type: EntryType,
+    pub size_bytes: u64,
+    pub modified_at: Option<DateTime<Utc>>,
+}
+
+/// Search endpoint payload.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SearchResponse {
+    /// The completed scan searched, or null before the first one.
+    pub scan: Option<Scan>,
+    /// The folder searched.
+    pub path: String,
+    /// Largest first.
+    pub results: Vec<SearchHit>,
+    /// How many matched, including those not returned.
+    pub total: u64,
+    /// Smaller files are not stored by name, so they cannot be found.
+    pub small_file_bytes: u64,
+}
+
 /// Payload accepted by `POST /api/scans/run`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct RunScanRequest {

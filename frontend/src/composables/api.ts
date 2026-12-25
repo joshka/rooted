@@ -204,3 +204,32 @@ export interface Disk {
 export function getDisks(): Promise<{ disks: Disk[] }> {
   return apiFetch<{ disks: Disk[] }>('/api/disks');
 }
+
+export interface SearchHit {
+  path: string;
+  name: string;
+  entry_type: EntryType;
+  size_bytes: number;
+  modified_at: string | null;
+}
+
+export interface SearchResponse {
+  /** Null before the first scan finishes. */
+  scan: Scan | null;
+  path: string;
+  results: SearchHit[];
+  total: number;
+  /** Smaller files are not stored by name. */
+  small_file_bytes: number;
+}
+
+export function search(query: TreeQuery & { text: string; extension: string; minSize: number }) {
+  const params = new URLSearchParams();
+  if (query.rootPath) params.set('root_path', query.rootPath);
+  if (query.path) params.set('path', query.path);
+  if (query.scanId) params.set('scan_id', query.scanId);
+  if (query.text) params.set('q', query.text);
+  if (query.extension) params.set('extension', query.extension);
+  if (query.minSize) params.set('min_size', String(query.minSize));
+  return apiFetch<SearchResponse>(`/api/search?${params.toString()}`);
+}

@@ -84,6 +84,15 @@ impl AppState {
 
     /// Queue scans as they fall due.
     pub fn spawn_scheduler(self: &Arc<Self>) {
+        // Read the latest scans now, so that the first search after a restart is quick too.
+        let state = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            for root in state.configured_roots() {
+                if let Err(error) = state.repository.prepare_search(&root) {
+                    error!("unable to prepare search for {root}: {error:#}");
+                }
+            }
+        });
         let state = Arc::clone(self);
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(SCHEDULE_TICK);
@@ -157,6 +166,7 @@ pub fn build_router(state: Arc<AppState>, auth: Arc<Auth>) -> anyhow::Result<Rou
         .route("/api/treemap", get(api::treemap))
         .route("/api/diff", get(api::diff))
         .route("/api/disks", get(api::disks))
+        .route("/api/search", get(api::search))
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
 

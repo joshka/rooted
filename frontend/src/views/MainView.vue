@@ -9,10 +9,12 @@ import FolderPath from '../components/FolderPath.vue';
 import RootSelector from '../components/RootSelector.vue';
 import ScanButton from '../components/ScanButton.vue';
 import SizeHistory from '../components/SizeHistory.vue';
+import SearchPanel from '../components/SearchPanel.vue';
 import SignOutButton from '../components/SignOutButton.vue';
 import TreeMap from '../components/TreeMap.vue';
 import type { Disk, HistoryRange } from '../composables/api';
 import { getDisks, HISTORY_RANGES, listScans } from '../composables/api';
+import type { SearchHit } from '../composables/api';
 import { announcement } from '../composables/statusText';
 import { useStatus } from '../composables/useStatus';
 import { useTree } from '../composables/useTree';
@@ -70,6 +72,9 @@ watch(
   },
   { immediate: true },
 );
+const searching = ref(false);
+/** What to focus once its folder is on screen. */
+let wanted: string | null = null;
 
 const isRoot = computed(() => !tree.value || tree.value.path === tree.value.root_path);
 
@@ -122,12 +127,44 @@ function goUp(event: KeyboardEvent) {
   event.preventDefault();
 }
 
+/** Shows a search result where it is: a folder is opened, and a file is shown in its folder. */
+function show(hit: SearchHit) {
+  searching.value = false;
+  if (!tree.value) return;
+  const folder = hit.entry_type === 'directory' ? hit.path : hit.path.slice(0, hit.path.lastIndexOf('/')) || '/';
+  wanted = hit.path;
+  if (folder === tree.value.path && !from.value) focusWanted();
+  else open({ path: folder, from: 0 });
+}
+
+function focusWanted() {
+  // After the dialog has given focus back, and the treemap has been drawn.
+  setTimeout(() => {
+    const tile = wanted && document.querySelector<HTMLElement>(`.tree-layer:not([inert]) [data-path="${CSS.escape(wanted)}"]`);
+    if (tile) tile.focus();
+    wanted = null;
+  }, 50);
+}
+
+watch(() => tree.value?.path, focusWanted);
+
+function openSearch(event: KeyboardEvent) {
+  if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.target instanceof Element && event.target.closest('input, select, textarea, dialog')) return;
+  event.preventDefault();
+  searching.value = true;
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', goUp);
+  window.addEventListener('keydown', openSearch);
   // The list only matters when there are several roots, so the screen works without it.
   roots.value = await listScans().then((list) => list.configured_roots, () => []);
 });
-onUnmounted(() => window.removeEventListener('keydown', goUp));
+onUnmounted(() => {
+  window.removeEventListener('keydown', goUp);
+  window.removeEventListener('keydown', openSearch);
+});
 
 watchEffect(() => {
   document.title = tree.value && !isRoot.value ? `${tree.value.node.name} · rooted` : 'rooted';
@@ -163,6 +200,7 @@ watchEffect(() => {
         >
           Over time
         </button>
+        <button :disabled="!tree" aria-keyshortcuts="/" @click="searching = true">Search</button>
         <RouterLink to="/scans">Scans</RouterLink>
         <ScanButton
           :status="status"
@@ -208,6 +246,14 @@ watchEffect(() => {
         :query="query"
         :folder="tree.path"
         @open="open({ path: $event, from: 0 })"
+      />
+      <SearchPanel
+        v-if="searching"
+        :root-path="tree.root_path"
+        :path="tree.path"
+        :scan-id="scanId"
+        @close="searching = false"
+        @open="show"
       />
     </template>
     <p v-else class="loading">Loading…</p>

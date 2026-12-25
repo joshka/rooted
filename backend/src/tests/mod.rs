@@ -20,5 +20,6 @@ mod scanner_mounts;
 mod scanner_tree;
 mod scanner_walk;
 mod scheduler;
+mod search;
 mod storage;
 mod tree;

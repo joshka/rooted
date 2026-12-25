@@ -73,6 +73,21 @@ test('the keyboard can open a folder and return to where it was', async ({ page 
   await expect(folder(page, 'beta')).toBeFocused();
 });
 
+test('search works from the keyboard', async ({ page }) => {
+  await page.goto('/');
+  await expect(folder(page, 'alpha')).toBeVisible();
+  await page.keyboard.press('/');
+  const panel = page.getByRole('dialog', { name: 'Search' });
+  await expect(panel.getByText(/^Largest files here/)).toBeVisible();
+  await page.keyboard.type('REPORT');
+  await expect(panel.getByRole('button', { name: /^report\.txt/ })).toBeVisible();
+  await expect(panel.getByRole('listitem')).toHaveCount(1);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(currentFolder(page)).toHaveText('alpha');
+  await expect(tile(page, 'report.txt')).toBeFocused();
+});
+
 test('a link opens its folder directly', async ({ page }) => {
   await page.goto('/');
   await folder(page, 'alpha').click();
