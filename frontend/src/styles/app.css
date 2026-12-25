@@ -654,10 +654,6 @@ th {
 }
 
 @media (max-width: 600px) {
-  .description:has(.with-disk) {
-    height: auto;
-  }
-
   .description span.with-disk {
     white-space: normal;
   }
@@ -665,6 +661,17 @@ th {
   .main-screen,
   .page {
     padding: 4px 8px;
+  }
+
+  .description {
+    flex-wrap: wrap;
+    gap: 0 16px;
+    height: auto;
+  }
+
+  .description span:last-child {
+    flex: 0 1 auto;
+    white-space: normal;
   }
 
   .top-bar,

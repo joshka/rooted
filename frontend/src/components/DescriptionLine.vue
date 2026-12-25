@@ -14,6 +14,7 @@ const props = defineProps<{
   box: Box | null;
   isOldScan: boolean;
   disk?: Disk;
+  nextScanAt: string | null;
 }>();
 
 function sizeText(bytes: number, unreadable: number, change: number | null): string {
@@ -53,7 +54,7 @@ const text = computed(() => {
     const time = tree.scan.completed_at ?? tree.scan.started_at;
     return [summary, `As it was on ${new Date(time).toLocaleString()}`];
   }
-  const state = statusText(status, tree.scan);
+  const state = statusText(status, tree.scan, Date.now(), props.nextScanAt);
   const rescan = status?.running_scan ? null : rescanText(tree.rescans, tree.path);
   return [statusDetail(status) ?? summary, rescan ? `${state}. ${rescan}` : state];
 });

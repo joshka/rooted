@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - Send alerts to a webhook when a disk is nearly full, a folder jumps in size or a scan fails. See
   `docs/alerts.md`.
 - Show the free space of the disk, and when it will be full, under the treemap.
+- Show how long the last scan took and when the next one is due.
 - Keep a root's history when its path changes in the config file.
 - Show the size of any folder over time. Choosing a point opens the treemap as it was at that scan.
 - Add Prometheus metrics at `GET /metrics`, off unless `ROOTED_METRICS=true`. See

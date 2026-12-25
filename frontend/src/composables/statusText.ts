@@ -1,13 +1,21 @@
 import type { Scan, Status } from './api';
-import { formatAgo, formatBytes } from './format';
+import { formatAgo, formatBytes, formatDuration, formatWhen } from './format';
 
 /** What the treemap is showing, in a few words. */
-export function statusText(status: Status | null, scan: Scan | null, now = Date.now()): string {
+export function statusText(
+  status: Status | null,
+  scan: Scan | null,
+  now = Date.now(),
+  nextScanAt: string | null = null,
+): string {
   if (status?.running_scan) {
     return status.estimated_percent === null ? 'Scanning' : `Scanning, ${status.estimated_percent}%`;
   }
   if (status?.queued) return 'Waiting for another scan to finish';
-  return scan?.completed_at ? `Updated ${formatAgo(scan.completed_at, now)}` : 'Not scanned yet';
+  const next = nextScanAt ? `. Next scan ${formatWhen(nextScanAt, now)}` : '';
+  if (!scan?.completed_at) return `Not scanned yet${next}`;
+  const took = formatDuration(scan.started_at, scan.completed_at);
+  return `Updated ${formatAgo(scan.completed_at, now)}, took ${took}${next}`;
 }
 
 /** More about a scan that is running or went wrong, or null if there is nothing to say. */

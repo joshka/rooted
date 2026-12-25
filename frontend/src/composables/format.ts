@@ -54,3 +54,29 @@ export function formatDisk({ available_bytes, total_bytes, estimate }: Disk): st
   if (estimate.days < 1) return `${space}, full within a day`;
   return `${space}, full in about ${estimate.days} ${estimate.days === 1 ? 'day' : 'days'}`;
 }
+
+/** How long something took, to the nearest second or minute. */
+export function formatDuration(start: string, end: string): string {
+  const seconds = Math.max(0, Math.round((Date.parse(end) - Date.parse(start)) / 1000));
+  if (seconds < 1) return 'under a second';
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${minutes / 60} h`;
+}
+
+/** A time in the coming days, such as "tomorrow at 03:00", in the reader's time zone. */
+export function formatWhen(time: string, now = Date.now()): string {
+  const then = new Date(time);
+  const clock = then.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const midnight = (date: Date) => new Date(date).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(then) - midnight(new Date(now))) / 86_400_000);
+  if (days <= 0) return `at ${clock}`;
+  if (days === 1) return `tomorrow at ${clock}`;
+  const day =
+    days < 7
+      ? then.toLocaleDateString('en-GB', { weekday: 'long' })
+      : then.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return `${day} at ${clock}`;
+}

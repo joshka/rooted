@@ -41,7 +41,7 @@ const failed: Status = { ...idle, failed_scan: scan(2, 'failed', 'disk went away
 const now = Date.parse('2026-01-10T12:00:00Z');
 
 test('says what is on screen', () => {
-  expect(statusText(idle, idle.completed_scan, now)).toBe('Updated 3 hours ago');
+  expect(statusText(idle, idle.completed_scan, now)).toBe('Updated 3 hours ago, took 1 h');
   expect(statusText(running, idle.completed_scan, now)).toBe('Scanning, 40%');
   expect(statusText({ ...running, estimated_percent: null }, null, now)).toBe('Scanning');
   expect(statusText({ ...idle, queued: true }, null, now)).toBe('Waiting for another scan to finish');
@@ -72,4 +72,12 @@ test('a rescan is described for the folder itself, for part of it, or not at all
   expect(rescanText(rescans, '/scan/films/old', now)).toMatch(/^This folder is newer/);
   expect(rescanText(rescans, '/scan', now)).toMatch(/^Part of this/);
   expect(rescanText(rescans, '/scan/films-2', now)).toBeNull();
+});
+
+test('an idle root says how long the last scan took and when the next is due', () => {
+  const now = new Date(2027, 0, 1, 12).getTime();
+  const next = new Date(2027, 0, 2, 3).toISOString();
+  expect(statusText(idle, scan(1, 'completed'), now, next)).toMatch(
+    /, took 1 h\. Next scan tomorrow at 03:00$/,
+  );
 });

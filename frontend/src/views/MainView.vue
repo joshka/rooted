@@ -14,7 +14,7 @@ import SearchPanel from '../components/SearchPanel.vue';
 import SignOutButton from '../components/SignOutButton.vue';
 import TreeMap from '../components/TreeMap.vue';
 import UnreadableLine from '../components/UnreadableLine.vue';
-import type { Disk, HistoryRange } from '../composables/api';
+import type { Disk, HistoryRange, RootStatus } from '../composables/api';
 import { getDisks, HISTORY_RANGES, listScans } from '../composables/api';
 import type { SearchHit } from '../composables/api';
 import { announcement } from '../composables/statusText';
@@ -60,7 +60,15 @@ watch(status, (after, before) => {
   if (after.running_scan || isOutdated) refresh();
 });
 
-const roots = ref<string[]>([]);
+const roots = shallowRef<RootStatus[]>([]);
+/** The list names the roots and says when each is next scanned, so the screen works without it. */
+async function loadRoots() {
+  roots.value = await listScans().then((list) => list.roots, () => roots.value);
+}
+watch(() => status.value?.completed_scan?.id, loadRoots);
+const nextScanAt = computed(
+  () => roots.value.find((root) => root.path === tree.value?.root_path)?.next_scan_at ?? null,
+);
 const scanError = ref<string | null>(null);
 const described = shallowRef<Box | null>(null);
 const disks = shallowRef<Disk[]>([]);
@@ -162,8 +170,7 @@ function openSearch(event: KeyboardEvent) {
 onMounted(async () => {
   window.addEventListener('keydown', goUp);
   window.addEventListener('keydown', openSearch);
-  // The list only matters when there are several roots, so the screen works without it.
-  roots.value = await listScans().then((list) => list.configured_roots, () => []);
+  await loadRoots();
 });
 onUnmounted(() => {
   window.removeEventListener('keydown', goUp);
@@ -192,7 +199,7 @@ watchEffect(() => {
         />
         <RootSelector
           v-if="tree && roots.length > 1"
-          :roots="roots"
+          :roots="roots.map((root) => root.path)"
           :selected="tree.root_path"
           @change="openRoot"
         />
@@ -234,7 +241,15 @@ watchEffect(() => {
           {{ tree.running_scan || status?.running_scan ? 'Scanning. Folders appear here as they finish.' : 'Nothing has been scanned yet.' }}
         </template>
       </TreeMap>
-      <DescriptionLine :tree="tree" :status="status" :from="from" :box="described" :is-old-scan="!!scanId" :disk="disk" />
+      <DescriptionLine
+        :tree="tree"
+        :status="status"
+        :from="from"
+        :box="described"
+        :is-old-scan="!!scanId"
+        :next-scan-at="nextScanAt"
+        :disk="disk"
+      />
       <UnreadableLine :tree="tree" :scan-id="scanId" />
       <SizeHistory
         v-if="historyRange && tree.scan"
