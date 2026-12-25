@@ -14,6 +14,7 @@ mod domain;
 mod frontend;
 mod health;
 mod live;
+mod metrics;
 mod scanner;
 mod scheduler;
 
@@ -32,6 +33,7 @@ use crate::app::AppState;
 use crate::auth::{Auth, AuthSettings};
 use crate::config::Config;
 use crate::db::Repository;
+use crate::metrics::MetricsSettings;
 
 /// Start the HTTP server after wiring configuration, storage, and background jobs together.
 #[tokio::main]
@@ -44,6 +46,8 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env().context("load configuration")?;
     let auth_settings = AuthSettings::load(|name| std::env::var(name).ok())
         .context("load sign-in configuration")?;
+    let metrics = MetricsSettings::load(|name| std::env::var(name).ok(), auth_settings.enabled())
+        .context("load metrics configuration")?;
     let repository = Repository::open_with(&config.database_path, config.storage_rules)
         .context("open database")?;
     let repository = Arc::new(repository);
@@ -58,7 +62,10 @@ async fn main() -> anyhow::Result<()> {
     state.spawn_disk_sampler();
 
     let queue = Arc::clone(&state.queue);
-    let router = app::build_router(state, Arc::new(auth))?;
+    let mut router = app::build_router(Arc::clone(&state), Arc::new(auth))?;
+    if let Some(metrics) = metrics {
+        router = router.merge(metrics::routes(state, metrics));
+    }
     let addr: SocketAddr = config
         .bind_addr
         .parse()

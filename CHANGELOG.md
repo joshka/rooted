@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Add Prometheus metrics at `GET /metrics`, off unless `ROOTED_METRICS=true`. See
+  `docs/metrics.md`.
 - Add `GET /api/disks`, with the used and free space of each root's disk and an estimate of when it
   will be full. See `docs/disk-space.md`.
 - Run scheduled scans gently by default: one low-priority thread that rests as long as it works.

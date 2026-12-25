@@ -7,6 +7,7 @@ mod diff;
 mod disk;
 mod history;
 mod live;
+mod metrics;
 mod progress;
 mod retention;
 mod scan_merge;

@@ -34,7 +34,7 @@ use tracing::{info, warn};
 use self::oidc::{CALLBACK_PATH, Callback, Oidc, Refusal};
 use self::page::Page;
 use self::session::{Method, SessionKeys};
-pub use self::settings::AuthSettings;
+pub use self::settings::{AuthSettings, secret};
 use self::throttle::{Outcome, Throttle};
 
 const SIGN_IN_PATH: &str = "/auth/sign-in";

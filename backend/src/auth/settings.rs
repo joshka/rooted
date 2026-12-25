@@ -114,7 +114,10 @@ fn setting(lookup: &impl Fn(&str) -> Option<String>, name: &str) -> anyhow::Resu
 }
 
 /// A setting that can also be read from the file named by `<name>_FILE`, for Docker secrets.
-fn secret(lookup: &impl Fn(&str) -> Option<String>, name: &str) -> anyhow::Result<Option<String>> {
+pub fn secret(
+    lookup: &impl Fn(&str) -> Option<String>,
+    name: &str,
+) -> anyhow::Result<Option<String>> {
     let file_name = format!("{name}_FILE");
     let value = setting(lookup, name)?;
     let Some(path) = setting(lookup, &file_name)? else {
