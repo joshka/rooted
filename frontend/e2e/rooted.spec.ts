@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -171,4 +172,39 @@ test('a click opens what was pressed, even if the layout changes under the point
   await expect.poll(() => changedResponses).toBeGreaterThan(1);
   await page.mouse.up();
   await expect(currentFolder(page)).toHaveText('alpha');
+});
+
+test('growth shows what changed since another scan', async ({ page }) => {
+  const scanRoot = path.resolve(screenshotDir, '..', 'scan-root');
+  fs.writeFileSync(path.join(scanRoot, 'alpha', 'new.bin'), Buffer.alloc(200_000, 1));
+  fs.rmSync(path.join(scanRoot, 'beta', 'log.txt'));
+
+  await page.goto('/');
+  await expect(folder(page, 'alpha')).toBeVisible();
+  await page.getByRole('button', { name: 'Scan now' }).click();
+  await expect(page.getByRole('status')).toHaveText('Scan finished');
+  await page.getByRole('button', { name: 'Growth' }).click();
+
+  await expect(page).toHaveURL(/compare_scan_id=\d+/);
+  await expect(folder(page, 'alpha')).toHaveAccessibleName(/^alpha, \+/);
+  await expect(page.getByText(/^From .* to /)).toBeVisible();
+  const list = page.getByRole('region', { name: 'Biggest changes' });
+  await expect(list.getByRole('row', { name: /^alpha\/new.bin \+/ })).toBeVisible();
+  await expect(list.getByRole('row', { name: /^beta\/log.txt −.* deleted$/ })).toBeVisible();
+  await expect(list.getByRole('row', { name: /^Total \+/ })).toBeVisible();
+
+  // The address holds the comparison, and the other direction works too.
+  await page.reload();
+  await expect(folder(page, 'alpha')).toHaveAccessibleName(/^alpha, \+/);
+  const url = new URL(page.url());
+  const [older, newer] = await page.evaluate(async (older) => {
+    const { scans } = await (await fetch('/api/scans')).json();
+    return [older, String(scans[0].id)];
+  }, url.searchParams.get('compare_scan_id')!);
+  await page.goto(`/?scan_id=${older}&compare_scan_id=${newer}`);
+  await expect(folder(page, 'alpha')).toHaveAccessibleName(/^alpha, −/);
+
+  await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Size' }).click();
+  await expect(folder(page, 'alpha')).toHaveAccessibleName(/iB$/);
+  await expect(list).toHaveCount(0);
 });

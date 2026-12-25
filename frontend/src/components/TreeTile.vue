@@ -1,22 +1,22 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-import { formatBytes } from '../composables/format';
 import type { Box } from '../tree/layout';
+import { figureOf } from '../tree/paint';
 
 const props = defineProps<{ box: Box; color: string }>();
 
-const size = computed(() => formatBytes(props.box.size));
+const figure = computed(() => figureOf(props.box));
 // Leave out text that would not fit. Names that are only a little too long end in an ellipsis.
 const showName = computed(() => props.box.rect.w > 52 && props.box.rect.h > 28);
-const showSize = computed(
-  () => showName.value && props.box.rect.h > 46 && props.box.rect.w > 20 + size.value.length * 7,
+const showFigure = computed(
+  () => showName.value && props.box.change !== 0 && props.box.rect.h > 46 && props.box.rect.w > 20 + figure.value.length * 7,
 );
 </script>
 
 <template>
-  <button class="tile" :style="{ background: color }" :aria-label="`${box.name}, ${size}`">
+  <button class="tile" :style="{ background: color }" :aria-label="`${box.name}, ${figure}`">
     <b v-if="showName">{{ box.name }}</b>
-    <small v-if="showSize">{{ size }}</small>
+    <small v-if="showFigure">{{ figure }}</small>
   </button>
 </template>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { formatAgo, formatBytes } from './format';
+import { formatAgo, formatBytes, formatChange } from './format';
 
 describe('format helpers', () => {
   test('formats bytes with compact units', () => {
@@ -9,6 +9,12 @@ describe('format helpers', () => {
     expect(formatBytes(1024 * 1024 * 5)).toBe('5.0 MiB');
     expect(formatBytes(1024 * 1024 - 1)).toBe('1.0 MiB');
     expect(formatBytes(1024 * 9.99)).toBe('10 KiB');
+  });
+
+  test('formats changes with their sign', () => {
+    expect(formatChange(2048)).toBe('+2.0 KiB');
+    expect(formatChange(-2048)).toBe('−2.0 KiB');
+    expect(formatChange(0)).toBe('no change');
   });
 
   test('formats how long ago something happened', () => {

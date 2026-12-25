@@ -58,6 +58,8 @@ test('announces only the start and end of a scan', () => {
   expect(announcement(running, later)).toBeNull();
   expect(announcement(idle, running)).toBe('Scan started');
   expect(announcement(running, { ...idle, completed_scan: scan(2, 'completed') })).toBe('Scan finished');
+  expect(announcement(idle, { ...idle, completed_scan: scan(2, 'completed') })).toBe('Scan finished');
+  expect(announcement(idle, idle)).toBeNull();
   expect(announcement(running, failed)).toBe('Scan failed');
   expect(announcement(running, idle)).toBe('Scan stopped');
 });

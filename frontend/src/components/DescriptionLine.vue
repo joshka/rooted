@@ -2,9 +2,10 @@
 import { computed } from 'vue';
 
 import type { Status, TreeResponse } from '../composables/api';
-import { formatBytes } from '../composables/format';
+import { formatBytes, formatChange, formatDate } from '../composables/format';
 import { statusDetail, statusText } from '../composables/statusText';
 import type { Box } from '../tree/layout';
+import { changeOf } from '../tree/layout';
 
 const props = defineProps<{
   tree: TreeResponse;
@@ -13,13 +14,23 @@ const props = defineProps<{
   isOldScan: boolean;
 }>();
 
+function sizeText(size: number, change: number | null): string {
+  return change === null ? formatBytes(size) : `${formatBytes(size)} (${formatChange(change)})`;
+}
+
 const text = computed(() => {
   const { box, tree, status, isOldScan } = props;
   if (box) {
-    return [box.kind === 'more' ? `${box.path}, ${box.name}` : box.path, formatBytes(box.size)];
+    return [box.kind === 'more' ? `${box.path}, ${box.name}` : box.path, sizeText(box.size, box.change)];
   }
-  const size = formatBytes(tree.node.size_bytes);
-  const summary = tree.path === tree.root_path ? `${size} used` : `${tree.path}, ${size}`;
+  const size = sizeText(tree.node.size_bytes, changeOf(tree.node));
+  const summary = tree.path === tree.root_path ? `Using ${size}` : `${tree.path}, ${size}`;
+  if (tree.compare_scan) {
+    const [then, now] = [tree.compare_scan, tree.scan].map((scan) =>
+      scan ? formatDate(scan.completed_at ?? scan.started_at) : 'now',
+    );
+    return [summary, `From ${then} to ${now}`];
+  }
   if (isOldScan && tree.scan) {
     const time = tree.scan.completed_at ?? tree.scan.started_at;
     return [summary, `As it was on ${new Date(time).toLocaleString()}`];

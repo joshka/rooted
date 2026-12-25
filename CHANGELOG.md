@@ -28,6 +28,7 @@ All notable changes to this project will be documented in this file.
   add them to `ROOTED_SCAN_ROOTS` to keep them.
 - Replace the overview, treemap and path detail pages with one screen: a treemap that shows two levels
   of folders at once. Old links still work.
+- Add a Growth view that shows what changed between any two scans, with a list of the biggest changes.
 - Show live progress while a scan runs, with an estimated percentage after the first scan and a button
   to stop it.
 - Leave out snapshot folders by default, configurable with `ROOTED_SCAN_EXCLUDE`.

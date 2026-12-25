@@ -120,6 +120,25 @@ button {
   max-width: 30vw;
 }
 
+.switch {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--line);
+}
+
+.switch button {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+}
+
+.switch [aria-pressed='true'] {
+  background: var(--text);
+  color: var(--page);
+}
+
 /* Path */
 
 .folder-path {
@@ -291,6 +310,26 @@ button {
   flex: none;
 }
 
+.change-list {
+  flex: none;
+  max-height: 28dvh;
+  overflow: auto;
+}
+
+.change-list td:first-child {
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.change-list td:not(:first-child) {
+  white-space: nowrap;
+}
+
+.change-list td button {
+  text-align: left;
+  text-decoration: underline;
+}
+
 /* Scan history */
 
 .table-scroll {
@@ -322,7 +361,19 @@ th {
 
   .top-bar,
   .top-bar-actions {
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .folder-path,
+  .top-bar-actions,
+  .top-bar-actions .compare-with {
+    flex: 1 1 100%;
+  }
+
+  .top-bar-actions .compare-with {
+    order: 1;
+    max-width: none;
   }
 
   .folder-path,

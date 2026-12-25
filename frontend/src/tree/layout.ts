@@ -24,6 +24,8 @@ export interface Box {
   /** The item's path, or for `more` the path of the folder its items are in. */
   path: string;
   size: number;
+  /** How much it grew, or null when not comparing. */
+  change: number | null;
   /** A scan is running and has not reached this yet. */
   isWaiting: boolean;
   /** What a click opens, or null if there is nothing to open. */
@@ -105,7 +107,11 @@ type Item = Omit<Box, 'rect' | 'mapRect' | 'index' | 'children'> & { node?: Tree
 /** The items to draw for a folder, with the ones too small to read folded into one. */
 function itemsToDraw(node: TreeNode, from: number, area: number): Item[] {
   const children = node.children.slice(from);
-  const other = node.other ?? { count: 0, size_bytes: 0 };
+  const other = node.other ?? {
+    count: 0,
+    size_bytes: 0,
+    previous_size_bytes: node.previous_size_bytes === null ? null : 0,
+  };
   const total = children.reduce((sum, child) => sum + child.size_bytes, other.size_bytes);
   let shown = children.findIndex(
     (child) => child.size_bytes * area <= MIN_READABLE_AREA * total,
@@ -123,6 +129,7 @@ function itemsToDraw(node: TreeNode, from: number, area: number): Item[] {
       name: child.name,
       path: child.path,
       size: child.size_bytes,
+      change: changeOf(child),
       isWaiting: child.freshness === 'stale',
       opens: isFolder ? { path: child.path, from: 0 } : null,
       node: child,
@@ -137,12 +144,23 @@ function itemsToDraw(node: TreeNode, from: number, area: number): Item[] {
       name: `${count.toLocaleString()} more`,
       path: node.path,
       size: folded.reduce((sum, child) => sum + child.size_bytes, other.size_bytes),
+      change: folded.reduce((sum, child) => addChange(sum, changeOf(child)), changeOf(other)),
       isWaiting: folded.length > 0 && folded.every((child) => child.freshness === 'stale'),
       opens: folded.length > 0 ? { path: node.path, from: from + shown } : null,
     });
   }
   // Many small items can add up to a large tile. The layout makes slivers unless sizes descend.
   return items.sort((a, b) => b.size - a.size);
+}
+
+type Sizes = Pick<TreeNode, 'size_bytes' | 'previous_size_bytes'>;
+
+export function changeOf({ size_bytes, previous_size_bytes }: Sizes): number | null {
+  return previous_size_bytes === null ? null : size_bytes - previous_size_bytes;
+}
+
+function addChange(a: number | null, b: number | null): number | null {
+  return a === null || b === null ? null : a + b;
 }
 
 function place(items: Item[], area: Rect, gap: number): Array<{ item: Item; rect: Rect }> {

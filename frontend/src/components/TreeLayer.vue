@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { tileColor } from '../tree/colors';
 import type { Box, Target } from '../tree/layout';
+import type { Paint } from '../tree/paint';
 import { position } from '../tree/position';
 import TreeFolder from './TreeFolder.vue';
 import TreeTile from './TreeTile.vue';
 
-defineProps<{ boxes: Box[]; toneOf: (path: string) => number }>();
+defineProps<{ boxes: Box[]; paint: Paint }>();
 const emit = defineEmits<{ open: [target: Target]; describe: [box: Box | null] }>();
 </script>
 
@@ -15,7 +15,7 @@ const emit = defineEmits<{ open: [target: Target]; describe: [box: Box | null] }
       <TreeFolder
         v-if="box.kind === 'folder'"
         :box="box"
-        :tone="toneOf(box.path)"
+        :paint="paint"
         :style="position(box.rect)"
         @open="emit('open', $event)"
         @describe="emit('describe', $event)"
@@ -23,7 +23,7 @@ const emit = defineEmits<{ open: [target: Target]; describe: [box: Box | null] }
       <TreeTile
         v-else
         :box="box"
-        :color="tileColor(toneOf(box.path), box.index, box.isWaiting)"
+        :color="paint(box)"
         :data-path="box.kind === 'more' ? undefined : box.path"
         :style="position(box.rect)"
         @click="box.opens ? emit('open', box.opens) : emit('describe', box)"

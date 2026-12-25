@@ -9,7 +9,7 @@ const defaultFixtureRoot = path.join(frontendDir, 'e2e', 'fixtures', 'scan-root'
 const repoScreenshotRoot = path.join(artifactsDirFor(repoRoot), 'rooted');
 const configuredScanRoot = process.env.ROOTED_E2E_SCAN_ROOT
   ? buildScreenshotRoot(repoRoot, repoScreenshotRoot)
-  : defaultFixtureRoot;
+  : copyFixture();
 const artifactsDir = artifactsDirFor(repoRoot);
 const databasePath = path.join(artifactsDir, 'rooted-e2e.db');
 const staticDir = path.join(frontendDir, 'dist');
@@ -43,6 +43,14 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     child.kill(signal);
   });
+}
+
+/** Tests change these files, so they get a copy. */
+function copyFixture() {
+  const copy = path.join(artifactsDirFor(repoRoot), 'scan-root');
+  fs.rmSync(copy, { recursive: true, force: true });
+  fs.cpSync(defaultFixtureRoot, copy, { recursive: true });
+  return copy;
 }
 
 function artifactsDirFor(repoRoot) {

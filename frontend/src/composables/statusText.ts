@@ -29,8 +29,9 @@ export function statusDetail(status: Status | null): string | null {
 export function announcement(before: Status | null, after: Status | null): string | null {
   if (!before || !after || before.root_path !== after.root_path) return null;
   const [was, is] = [before.running_scan?.id, after.running_scan?.id];
-  if (was === is) return null;
-  if (is !== undefined) return 'Scan started';
-  if (after.failed_scan?.id === was) return 'Scan failed';
-  return after.completed_scan?.id === was ? 'Scan finished' : 'Scan stopped';
+  if (is !== undefined) return was === is ? null : 'Scan started';
+  // Compare results as well, because a short scan can end before it is seen running.
+  if (after.completed_scan?.id !== before.completed_scan?.id) return 'Scan finished';
+  if (after.failed_scan && after.failed_scan.id !== before.failed_scan?.id) return 'Scan failed';
+  return was === undefined ? null : 'Scan stopped';
 }
