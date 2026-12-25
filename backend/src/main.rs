@@ -7,6 +7,7 @@
 mod api;
 mod app;
 mod auth;
+mod capacity;
 mod config;
 mod db;
 mod domain;
@@ -53,6 +54,7 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(AppState::new(config.clone(), repository));
 
     state.spawn_scheduler();
+    state.spawn_disk_sampler();
 
     let queue = Arc::clone(&state.queue);
     let router = app::build_router(state, Arc::new(auth))?;

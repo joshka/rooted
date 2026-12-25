@@ -4,6 +4,7 @@
 //! - [`running`] holds scans in progress, in memory,
 //! - [`save`] stores a finished scan as the changes since the previous one,
 //! - [`items`] reads files and folders back as they were at any scan,
+//! - [`disk_samples`] keeps how full each disk has been,
 //! - [`view`] combines the running and saved scans into what a root looks like,
 //! - [`changes`] names what grew or shrank between two scans,
 //! - [`tree`] builds the nested response for the treemap,
@@ -14,6 +15,7 @@
 //! they see one consistent state and are never blocked by a scan being saved.
 
 mod changes;
+pub mod disk_samples;
 mod items;
 pub mod retention;
 pub mod running;

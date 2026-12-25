@@ -39,5 +39,5 @@ ed25519-dalek = { version = "3", features = ["pem", "pkcs8"] }
 tempfile = "3.23.0"
 tokio = { version = "1.48.0", features = ["test-util"] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"
