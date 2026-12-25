@@ -81,6 +81,10 @@ const MIGRATIONS: &[&str] = &[
         path TEXT NOT NULL
     );
 ",
+    "
+    -- What alerts have already been sent.
+    CREATE TABLE alert_state (key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
+",
 ];
 
 /// How long to wait for a lock held by another process, such as a backup.

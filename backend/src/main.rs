@@ -4,6 +4,7 @@
 //! background scan scheduling, and Axum server bootstrap. Domain logic stays in nearby modules so
 //! the startup path remains readable top-to-bottom.
 
+mod alerts;
 mod api;
 mod app;
 mod auth;
@@ -29,6 +30,7 @@ use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::info;
 
+use crate::alerts::Alerts;
 use crate::app::AppState;
 use crate::auth::{Auth, AuthSettings};
 use crate::config::Config;
@@ -43,11 +45,22 @@ async fn main() -> anyhow::Result<()> {
     }
     install_tracing();
 
+    if std::env::args().nth(1).as_deref() == Some("test-alert") {
+        let var = |name: &str| std::env::var(name).ok();
+        let public_url = AuthSettings::load(var)?.public_url;
+        return alerts::test(var, public_url).await;
+    }
+
     let config = Config::from_env().context("load configuration")?;
     let auth_settings = AuthSettings::load(|name| std::env::var(name).ok())
         .context("load sign-in configuration")?;
     let metrics = MetricsSettings::load(|name| std::env::var(name).ok(), auth_settings.enabled())
         .context("load metrics configuration")?;
+    let alerts = Alerts::load(
+        |name| std::env::var(name).ok(),
+        auth_settings.public_url.clone(),
+    )
+    .context("load alert configuration")?;
     let repository = Repository::open_with(&config.database_path, config.storage_rules)
         .context("open database")?;
     let repository = Arc::new(repository);
@@ -69,6 +82,9 @@ async fn main() -> anyhow::Result<()> {
 
     state.spawn_scheduler();
     state.spawn_disk_sampler();
+    if let Some(alerts) = alerts {
+        alerts.spawn(Arc::clone(&state));
+    }
 
     let queue = Arc::clone(&state.queue);
     let mut router = app::build_router(Arc::clone(&state), Arc::new(auth))?;

@@ -28,12 +28,12 @@ and will not change without a note in the changelog.
 | `rooted_disk_available_bytes` | Space an ordinary user can still write |
 | `rooted_scanned_size_bytes` | Allocated size found by the last completed scan |
 | `rooted_scanned_files` | Files found by the last completed scan |
-| `rooted_unreadable_paths` | Problems reading paths in the last completed scan |
+| `rooted_unreadable_paths` | Problems reading paths in the last completed full scan |
 | `rooted_last_scan_timestamp_seconds` | When the last scan ended |
 | `rooted_last_scan_duration_seconds` | How long the last scan took |
 | `rooted_last_scan_success` | 1 if the last scan to end completed, otherwise 0 |
 
-Roots on one disk each report that disk, so do not add the disk figures together. A figure that is
+The last scan figures are about full scans, not rescans of one folder. Roots on one disk each report that disk, so do not add the disk figures together. A figure that is
 not known yet is left out. The disk figures are measured every 15 minutes.
 
 ## Example Alerts

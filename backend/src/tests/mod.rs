@@ -1,5 +1,6 @@
 //! Test modules for the backend.
 
+mod alerts;
 mod api;
 mod changes;
 mod config;

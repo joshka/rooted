@@ -2,8 +2,10 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+use chrono::Utc;
 use tempfile::tempdir;
 
+use crate::capacity::Capacity;
 use crate::config::parse_scan_rules;
 use crate::db::Repository;
 use crate::scanner::run_scan;
@@ -33,11 +35,25 @@ fn history_follows_a_root_to_its_new_path() {
 
     repository.follow_roots(&[("media", old_name)]).unwrap();
     scan(&repository, &old);
+    let capacity = Capacity {
+        total_bytes: 2,
+        used_bytes: 1,
+        available_bytes: 1,
+    };
+    repository
+        .add_disk_sample(old_name, Utc::now(), capacity)
+        .unwrap();
+    repository
+        .set_alert_state(&format!("scan:{old_name}"), Some(1))
+        .unwrap();
     fs::rename(&old, &new).unwrap();
     repository.follow_roots(&[("media", new_name)]).unwrap();
 
     assert!(repository.list_scans(Some(old_name)).unwrap().is_empty());
     assert_eq!(repository.list_scans(Some(new_name)).unwrap().len(), 1);
+    assert!(repository.latest_disk_sample(new_name).unwrap().is_some());
+    let sent = repository.alert_state(&format!("scan:{new_name}"));
+    assert_eq!(sent.unwrap(), Some(1));
     let films = new.join("films");
     let tree = repository
         .tree(new_name, films.to_str().unwrap(), None, None, 0)
