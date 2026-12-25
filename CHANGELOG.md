@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## [0.2.1] - 2026-12-25
+
+- Use the system's own certificate checks for sign-in and alerts. Nothing changes in the container,
+  where `SSL_CERT_FILE` still adds a private certificate authority. When running rooted directly on
+  macOS or Windows, trust the authority in the system instead.
+- Add measurements of how much a scan slows other programs on spinning disks. See "Scan Speed" in
+  `docs/deployment.md`.
+
 ## [0.2.0] - 2026-12-25
 
 - Move clean-up, scans and signing out into a "More" menu, so that the top bar fits on tablets and
