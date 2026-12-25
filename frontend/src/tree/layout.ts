@@ -52,12 +52,24 @@ export const BAND_HEIGHT = 28;
 
 /** Items that would be smaller than this are folded into one tile. */
 const MIN_READABLE_AREA = 5000;
-/** Nothing is drawn smaller than this, so it can still be seen and clicked. */
-const MIN_AREA = 600;
+/** Used instead where folding would hide most of a folder. It still has room for a short name. */
+const MIN_NAMED_AREA = 2600;
+/** Small items are drawn at least this large, so that there is room for a name. */
+const MIN_AREA = 2400;
+/** But all together, that takes no more than this share of the folder. */
+const MAX_ENLARGED = 0.3;
+/** Hiding more than this share of a folder says too little about what is in it. */
+const MAX_HIDDEN = 0.5;
+/** Tiles without a name are folded away if that hides no more than this share of the folder. */
+const MAX_HIDDEN_FOR_NAMES = 0.1;
 /** A folder shorter or narrower than this is drawn as one plain tile. */
 const MIN_FOLDER_SIDE = 90;
 const FOLDER_GAP = 3;
 const TILE_GAP = 1;
+
+export function hasRoomForName({ w, h }: Rect): boolean {
+  return w > 52 && h > 28;
+}
 
 export function squarify(sizes: number[], area: Rect): Rect[] {
   let { x, y, w, h } = area;
@@ -119,29 +131,70 @@ function moreWeight(size: number, shownSize: number): number {
   return shownSize > 0 ? Math.min(size, shownSize / 3) : size;
 }
 
+/** How many children stay readable, each getting at least `minArea`. */
+function readableCount(node: TreeNode, area: number, minArea: number): number {
+  const { children } = node;
+  const total = totalOf(node);
+  let count = Math.min(1, children.length);
+  let shownSize = 0;
+  children.forEach((child, index) => {
+    shownSize += child.size_bytes;
+    const drawnTotal = shownSize + moreWeight(total - shownSize, shownSize);
+    if (child.size_bytes * area >= minArea * drawnTotal) count = index + 1;
+  });
+  return unfoldSingle(node, count);
+}
+
+/** Folding a single item would only hide its name. */
+function unfoldSingle({ children, other }: TreeNode, count: number): number {
+  return !other?.count && children.length - count === 1 ? children.length : count;
+}
+
+function totalOf({ children, other }: TreeNode): number {
+  return children.reduce((sum, child) => sum + child.size_bytes, other?.size_bytes ?? 0);
+}
+
+type Placed = Array<{ item: Item; rect: Rect }>;
+
+/** Place a folder's contents, and say whether that hides most of them. */
+function arrange(node: TreeNode, from: number, area: Rect, gap: number): { placed: Placed; hidesMost: boolean } {
+  const total = totalOf(node);
+  const hiddenShare = (count: number) =>
+    total > 0 ? 1 - node.children.slice(0, count).reduce((sum, child) => sum + child.size_bytes, 0) / total : 0;
+  const draw = (count: number) => place(itemsToDraw(node, from, count), area, gap);
+
+  /** The most items, up to `most`, that all have room for their names. */
+  const drawNamed = (most: number, mayHide: number) => {
+    for (let count = most; count > 0 && hiddenShare(count) <= mayHide; count -= 1) {
+      if (count < most && unfoldSingle(node, count) !== count) continue;
+      const placed = draw(count);
+      if (placed.every(({ rect }) => hasRoomForName(rect))) return placed;
+    }
+    return null;
+  };
+
+  const count = readableCount(node, area.w * area.h, MIN_READABLE_AREA);
+  const hidden = hiddenShare(count);
+  if (hidden <= MAX_HIDDEN) {
+    const placed = drawNamed(count, Math.min(MAX_HIDDEN, hidden + MAX_HIDDEN_FOR_NAMES));
+    return { placed: placed ?? draw(count), hidesMost: false };
+  }
+  const placed = drawNamed(readableCount(node, area.w * area.h, MIN_NAMED_AREA), MAX_HIDDEN);
+  return { placed: placed ?? drawNamed(count, 1) ?? draw(count), hidesMost: !placed };
+}
+
 /**
- * The items to draw for a folder, with the ones too small to read folded into one.
+ * The first `shown` items of a folder, with the rest folded into one.
  *
  * `from` is how many larger items `node.children` already leaves out.
  */
-function itemsToDraw(node: TreeNode, from: number, area: number): Item[] {
+function itemsToDraw(node: TreeNode, from: number, shown: number): Item[] {
   const { children } = node;
   const other = node.other ?? {
     count: 0,
     size_bytes: 0,
     previous_size_bytes: node.previous_size_bytes === null ? null : 0,
   };
-  const total = children.reduce((sum, child) => sum + child.size_bytes, other.size_bytes);
-  let shown = Math.min(1, children.length);
-  let shownSize = 0;
-  children.forEach((child, index) => {
-    shownSize += child.size_bytes;
-    const drawnTotal = shownSize + moreWeight(total - shownSize, shownSize);
-    if (child.size_bytes * area >= MIN_READABLE_AREA * drawnTotal) shown = index + 1;
-  });
-  // Folding a single item would only hide its name.
-  if (other.count === 0 && children.length - shown === 1) shown = children.length;
-
   const items = children.slice(0, shown).map((child): Item => {
     const isFolder = child.entry_type === 'directory' || child.entry_type === 'root';
     return {
@@ -189,9 +242,10 @@ function addChange(a: number | null, b: number | null): number | null {
   return a === null || b === null ? null : a + b;
 }
 
-function place(items: Item[], area: Rect, gap: number): Array<{ item: Item; rect: Rect }> {
+function place(items: Item[], area: Rect, gap: number): Placed {
   const total = items.reduce((sum, item) => sum + item.weight, 0);
-  const smallest = total > 0 ? (total * MIN_AREA) / Math.max(1, area.w * area.h) : 1;
+  const smallestShare = Math.min(MIN_AREA / Math.max(1, area.w * area.h), MAX_ENLARGED / items.length);
+  const smallest = total > 0 ? total * smallestShare : 1;
   const rects = squarify(items.map((item) => Math.max(item.weight, smallest)), area);
   return items.map((item, index) => {
     const { x, y, w, h } = rects[index];
@@ -212,13 +266,15 @@ export function layoutTree(node: TreeNode, from: number, width: number, height: 
     w: width + 2 * FOLDER_GAP,
     h: height + 2 * FOLDER_GAP,
   };
-  const items = itemsToDraw(node, from, width * height);
-  return place(items, area, FOLDER_GAP).map(({ item, rect }, index) => {
+  return arrange(node, from, area, FOLDER_GAP).placed.map(({ item, rect }, index) => {
     const { node: child, weight: _weight, ...rest } = item;
     const box: Box = { ...rest, rect, mapRect: rect, index, children: [] };
     if (!child || rect.w < MIN_FOLDER_SIDE || rect.h < MIN_FOLDER_SIDE) return box;
     const inside = { x: 2, y: BAND_HEIGHT, w: rect.w - 4, h: rect.h - BAND_HEIGHT - 2 };
-    box.children = place(itemsToDraw(child, 0, inside.w * inside.h), inside, TILE_GAP).map(
+    const { placed, hidesMost } = arrange(child, 0, inside, TILE_GAP);
+    // One plain tile is clearer than a few items beside a large "more".
+    if (hidesMost) return box;
+    box.children = placed.map(
       ({ item: { node: _node, weight: _innerWeight, ...inner }, rect: innerRect }, innerIndex) => ({
         ...inner,
         // From here, folded items open their folder, which has more room to show them.
