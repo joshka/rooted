@@ -11,6 +11,7 @@ mod metrics;
 mod progress;
 mod rescan;
 mod retention;
+mod roots;
 mod scan_merge;
 mod scanner;
 mod scanner_exclusions;

@@ -74,6 +74,13 @@ const MIGRATIONS: &[&str] = &[
     -- The folder read by a rescan of part of a root, and NULL for a full scan.
     ALTER TABLE scan ADD COLUMN partial_path TEXT;
 ",
+    "
+    -- The path each configured root had, so that its history can follow it.
+    CREATE TABLE root (
+        id TEXT PRIMARY KEY,
+        path TEXT NOT NULL
+    );
+",
 ];
 
 /// How long to wait for a lock held by another process, such as a backup.

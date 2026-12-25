@@ -4,6 +4,7 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Keep a root's history when its path changes in the config file.
 - Add Prometheus metrics at `GET /metrics`, off unless `ROOTED_METRICS=true`. See
   `docs/metrics.md`.
 - Add `GET /api/disks`, with the used and free space of each root's disk and an estimate of when it
