@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 
-import type { Status, TreeResponse } from '../composables/api';
-import { formatBytes, formatChange, formatDate } from '../composables/format';
+import type { Disk, Status, TreeResponse } from '../composables/api';
+import { formatBytes, formatChange, formatDate, formatDisk } from '../composables/format';
 import { statusDetail, statusText } from '../composables/statusText';
 import type { Box } from '../tree/layout';
 import { changeOf } from '../tree/layout';
@@ -13,11 +13,22 @@ const props = defineProps<{
   from: number;
   box: Box | null;
   isOldScan: boolean;
+  disk?: Disk;
 }>();
 
 function sizeText(size: number, change: number | null): string {
   return change === null ? formatBytes(size) : `${formatBytes(size)} (${formatChange(change)})`;
 }
+
+/** Disk figures are about now and the whole root, so they are only shown with its summary. */
+const shownDisk = computed(() => {
+  const { box, tree, status, isOldScan, disk } = props;
+  if (box || isOldScan || tree.compare_scan || statusDetail(status) || tree.path !== tree.root_path) return undefined;
+  return disk;
+});
+
+const DISK_NOTE =
+  'Disk space also counts what a scan cannot see, such as snapshots, unreadable folders and other files on the disk.';
 
 const text = computed(() => {
   const { box, tree, from, status, isOldScan } = props;
@@ -43,7 +54,10 @@ const text = computed(() => {
 
 <template>
   <p class="description">
-    <span>{{ text[0] }}</span>
+    <span v-if="shownDisk" class="with-disk" :title="DISK_NOTE">
+      {{ text[0] }} · {{ formatDisk(shownDisk) }}
+    </span>
+    <span v-else>{{ text[0] }}</span>
     <span>{{ text[1] }}</span>
   </p>
 </template>

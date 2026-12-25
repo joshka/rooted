@@ -1,3 +1,5 @@
+import type { Disk } from './api';
+
 const UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
 
 export function formatBytes(value: number): string {
@@ -30,4 +32,12 @@ export function formatAgo(time: string, now = Date.now()): string {
   const hours = Math.round(minutes / 60);
   if (hours < 24) return RELATIVE.format(-hours, 'hour');
   return RELATIVE.format(-Math.round(hours / 24), 'day');
+}
+
+export function formatDisk({ available_bytes, total_bytes, estimate }: Disk): string {
+  const space = `Disk: ${formatBytes(available_bytes)} free of ${formatBytes(total_bytes)}`;
+  if (!estimate) return space;
+  if (estimate.kind === 'over_a_year') return `${space}, full in more than a year`;
+  if (estimate.days < 1) return `${space}, full within a day`;
+  return `${space}, full in about ${estimate.days} ${estimate.days === 1 ? 'day' : 'days'}`;
 }

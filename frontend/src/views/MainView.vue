@@ -10,7 +10,7 @@ import RootSelector from '../components/RootSelector.vue';
 import ScanButton from '../components/ScanButton.vue';
 import SignOutButton from '../components/SignOutButton.vue';
 import TreeMap from '../components/TreeMap.vue';
-import { listScans } from '../composables/api';
+import { type Disk, getDisks, listScans } from '../composables/api';
 import { announcement } from '../composables/statusText';
 import { useStatus } from '../composables/useStatus';
 import { useTree } from '../composables/useTree';
@@ -54,6 +54,17 @@ watch(status, (after, before) => {
 const roots = ref<string[]>([]);
 const scanError = ref<string | null>(null);
 const described = shallowRef<Box | null>(null);
+const disks = shallowRef<Disk[]>([]);
+const disk = computed(() => disks.value.find((disk) => disk.roots.includes(tree.value?.root_path ?? '')));
+
+// Read again with each new scan. The screen works without it.
+watch(
+  () => tree.value?.scan?.id,
+  async () => {
+    disks.value = await getDisks().then((response) => response.disks, () => []);
+  },
+  { immediate: true },
+);
 
 const isRoot = computed(() => !tree.value || tree.value.path === tree.value.root_path);
 
@@ -150,7 +161,7 @@ watchEffect(() => {
           {{ tree.running_scan || status?.running_scan ? 'Scanning. Folders appear here as they finish.' : 'Nothing has been scanned yet.' }}
         </template>
       </TreeMap>
-      <DescriptionLine :tree="tree" :status="status" :from="from" :box="described" :is-old-scan="!!scanId" />
+      <DescriptionLine :tree="tree" :status="status" :from="from" :box="described" :is-old-scan="!!scanId" :disk="disk" />
       <ChangeList
         v-if="tree.compare_scan"
         :key="tree.scan?.id"
