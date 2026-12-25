@@ -115,5 +115,9 @@ pub fn remove_leftovers(
         "DELETE FROM suggestion WHERE scan_id NOT IN (SELECT id FROM scan)",
         [],
     )?;
+    transaction.execute(
+        "DELETE FROM scan_issue_count WHERE scan_id NOT IN (SELECT id FROM scan)",
+        [],
+    )?;
     Ok(())
 }

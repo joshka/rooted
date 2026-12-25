@@ -52,6 +52,8 @@ pub struct Counted {
     pub apparent_bytes: u64,
     /// Regular files, with hard links to the same file counted once.
     pub files: u64,
+    /// Files and folders that could not be read, and so are missing from the other figures.
+    pub unreadable: u64,
 }
 
 /// Everything found so far by one walk.
@@ -103,6 +105,7 @@ impl ScanTree {
             allocated_bytes: entry.allocated_bytes,
             apparent_bytes: entry.apparent_bytes,
             files: u64::from(matches!(entry.kind, FoundKind::File { .. })),
+            unreadable: 0,
         };
         match entry.kind {
             FoundKind::Directory(directory) => {
@@ -117,6 +120,25 @@ impl ScanTree {
             _ => self.count(id, counted),
         }
         Ok(id)
+    }
+
+    /// Note that a folder, or something directly in it, could not be read.
+    pub fn add_unreadable(&mut self, directory: DirectoryId) -> anyhow::Result<()> {
+        let id = self.directory(directory)?;
+        let unreadable = Counted {
+            unreadable: 1,
+            ..Counted::default()
+        };
+        self.count(id, unreadable);
+        Ok(())
+    }
+
+    /// How often [`Self::add_unreadable`] was called for this folder itself.
+    pub fn unreadable_directly_in(&self, id: NodeId) -> u64 {
+        let inside = self
+            .children(id)
+            .map(|id| self.nodes[id].counted.unreadable);
+        self.nodes[id].counted.unreadable - inside.sum::<u64>()
     }
 
     /// The node for a folder the walk has reported.
@@ -177,6 +199,7 @@ impl ScanTree {
             counted.allocated_bytes += change.allocated_bytes;
             counted.apparent_bytes += change.apparent_bytes;
             counted.files += change.files;
+            counted.unreadable += change.unreadable;
         });
     }
 
@@ -186,6 +209,7 @@ impl ScanTree {
             counted.allocated_bytes -= change.allocated_bytes;
             counted.apparent_bytes -= change.apparent_bytes;
             counted.files -= change.files;
+            counted.unreadable -= change.unreadable;
         });
     }
 

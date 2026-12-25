@@ -196,7 +196,7 @@ impl<'a> Save<'a> {
 
     pub(super) fn change(&mut self, id: ItemId, state: State) -> anyhow::Result<()> {
         self.transaction
-            .prepare_cached("INSERT INTO item_change VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
+            .prepare_cached("INSERT INTO item_change VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)")?
             .execute(params![
                 id,
                 self.scan_id,
@@ -206,6 +206,7 @@ impl<'a> Save<'a> {
                 state.file_count,
                 state.child_count,
                 state.modified_at,
+                state.unreadable_count,
             ])
             .with_context(|| format!("save the change to item {id}"))?;
         self.written += 1;
@@ -250,6 +251,7 @@ pub fn state_of(node: &Node) -> State {
         apparent_size_bytes: node.counted.apparent_bytes,
         file_count: node.counted.files,
         child_count: node.child_count,
+        unreadable_count: node.counted.unreadable,
         modified_at: node
             .modified_at
             .map(|time| match time.duration_since(UNIX_EPOCH) {

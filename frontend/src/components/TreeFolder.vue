@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import type { Box, Target } from '../tree/layout';
 import { BAND_HEIGHT } from '../tree/layout';
 import type { Paint } from '../tree/paint';
-import { figureOf } from '../tree/paint';
+import { figureOf, labelOf } from '../tree/paint';
 import { position } from '../tree/position';
 import TreeTile from './TreeTile.vue';
 
@@ -21,7 +21,7 @@ const showFigure = computed(() => props.box.change !== 0 && props.box.rect.w > 1
       class="folder-band"
       :data-path="box.path"
       :style="{ height: `${BAND_HEIGHT}px` }"
-      :aria-label="`${box.name}, ${figure}`"
+      :aria-label="labelOf(box)"
       @click="box.opens && emit('open', box.opens)"
       @pointerenter="emit('describe', box)"
       @pointerleave="emit('describe', null)"
@@ -30,6 +30,7 @@ const showFigure = computed(() => props.box.change !== 0 && props.box.rect.w > 1
     >
       <b>{{ box.name }}</b>
       <small v-if="showFigure">{{ figure }}</small>
+      <i v-if="box.unreadable > 0" class="incomplete-mark"></i>
     </button>
     <TreeTile
       v-for="child in box.children"

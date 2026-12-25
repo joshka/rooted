@@ -65,6 +65,7 @@ fn thinning_out_keeps_ends_spikes_and_gaps() {
             scan_id: index as i64,
             completed_at: Utc::now(),
             size_bytes,
+            unreadable_count: 0,
         });
         points.collect::<Vec<_>>()
     };

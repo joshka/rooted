@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 
 import type { HistoryPoint } from '../composables/api';
-import { formatBytes, formatDate, formatTime } from '../composables/format';
+import { formatDate, formatSize, formatTime } from '../composables/format';
 import type { ExistingPoint } from '../composables/sizeChart';
 import { axisTicks, closestPoint, runs, timeOf } from '../composables/sizeChart';
 
@@ -60,7 +60,7 @@ function openPointed(event: MouseEvent) {
 
 <template>
   <p class="chart-readout">
-    <b>{{ formatBytes(described.size_bytes) }}</b> {{ formatTime(described.completed_at) }}
+    <b>{{ formatSize(described.size_bytes, described.unreadable_count) }}</b> {{ formatTime(described.completed_at) }}
   </p>
   <svg
     ref="chart"

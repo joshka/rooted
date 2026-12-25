@@ -311,6 +311,122 @@ button {
   flex: none;
 }
 
+/* A mark for sizes that are too low */
+
+.incomplete-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font: 700 10px/1 system-ui, sans-serif;
+}
+
+.incomplete-mark::before {
+  content: '!';
+}
+
+.tile .incomplete-mark {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+}
+
+.folder-band small {
+  margin-left: auto;
+}
+
+.tile.incomplete b {
+  padding-right: 14px;
+}
+
+.unreadable {
+  flex: none;
+}
+
+.unreadable-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  color: var(--problem);
+}
+
+.unreadable-line span {
+  text-decoration: underline;
+}
+
+dialog {
+  width: min(720px, calc(100vw - 24px));
+  max-height: 80dvh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--page);
+  color: var(--text);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+.dialog-content {
+  padding: 16px;
+}
+
+.dialog-content header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.dialog-content h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.dialog-content button {
+  flex: none;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.unreadable-group {
+  margin-top: 20px;
+}
+
+.unreadable-group h3 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.unreadable-group p,
+.unreadable-group small {
+  color: var(--quiet);
+}
+
+.unreadable-group ul {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.unreadable-group li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.unreadable-group small {
+  display: block;
+  font-size: 12px;
+}
+
 .change-list {
   flex: none;
   max-height: 28dvh;

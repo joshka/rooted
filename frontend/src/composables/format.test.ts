@@ -1,8 +1,15 @@
 import { describe, expect, test } from 'vitest';
 
-import { formatAgo, formatBytes, formatChange, formatDisk } from './format';
+import { formatAgo, formatBytes, formatChange, formatDisk, formatSize, formatUnreadable } from './format';
 
 describe('format helpers', () => {
+  test('never shows a size as exact when something is missing', () => {
+    expect(formatSize(1024, 0)).toBe('1.0 KiB');
+    expect(formatSize(1024, 3)).toBe('≥ 1.0 KiB');
+    expect(formatUnreadable(1)).toBe('1 item could not be read');
+    expect(formatUnreadable(12_000)).toBe('12,000 items could not be read');
+  });
+
   test('formats bytes with compact units', () => {
     expect(formatBytes(0)).toBe('0 B');
     expect(formatBytes(1024)).toBe('1.0 KiB');

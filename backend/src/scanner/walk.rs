@@ -4,9 +4,10 @@
 //! does the reading and is used only in this file, so it can be replaced here, and tests can hand
 //! [`ScanTree`](super::tree::ScanTree) a list of events instead of a real folder.
 
-use std::collections::{HashMap, VecDeque};
-use std::ffi::OsString;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::hash::{BuildHasher, RandomState};
 use std::io;
 #[cfg(not(target_os = "macos"))]
 use std::os::unix::fs::MetadataExt;
@@ -22,6 +23,7 @@ use super::cancel::{CancelFlag, Cancelled};
 use super::exclusions::Exclusions;
 use super::mounts::SkippedMounts;
 use super::speed::{Pacer, Speed};
+use crate::domain::IssueCause;
 
 /// How often a walk that is waiting for the disk looks for a request to stop.
 const CANCEL_POLL: Duration = Duration::from_millis(100);
@@ -41,7 +43,16 @@ pub enum WalkEvent {
     /// A file, folder or other entry.
     Found(FoundEntry),
     /// Something could not be read. The walk carries on without it.
-    Unreadable { path: PathBuf, message: String },
+    ///
+    /// Each path is reported once. When a folder's permissions hide everything in it, that is the
+    /// folder's problem, and nothing inside is reported.
+    Unreadable {
+        path: PathBuf,
+        /// The folder itself, or for a file the folder it is in.
+        directory: DirectoryId,
+        cause: IssueCause,
+        message: String,
+    },
     /// Everything inside this direct child of the root has been reported.
     BranchFinished(DirectoryId),
 }
@@ -113,11 +124,27 @@ pub fn walk(root: &Path, rules: WalkRules) -> anyhow::Result<Walk> {
     let mut children = Vec::new();
     let listing =
         fs::read_dir(root).with_context(|| format!("read directory {}", root.display()))?;
+    if let Some(error) = enter_error(root) {
+        return Err(error).with_context(|| format!("enter directory {}", root.display()));
+    }
+    let mut listing_error = None;
     for child in listing {
         match child {
             Ok(child) => children.push(child.path()),
-            Err(error) => ready.push_back(unreadable(root, &error)),
+            Err(error) => listing_error = Some(error),
         }
+    }
+    if let Some(error) = listing_error {
+        // Part of a root is worth showing. Nothing at all would look like an empty disk.
+        if children.is_empty() {
+            return Err(error).with_context(|| format!("read directory {}", root.display()));
+        }
+        ready.push_back(WalkEvent::Unreadable {
+            path: root.to_path_buf(),
+            directory: ROOT,
+            cause: cause_of(&error),
+            message: error.to_string(),
+        });
     }
 
     let rules = Arc::new(rules);
@@ -151,6 +178,10 @@ pub fn walk(root: &Path, rules: WalkRules) -> anyhow::Result<Walk> {
         root,
         rules,
         branches: HashMap::new(),
+        directories: Directories::default(),
+        reported: HashSet::new(),
+        hidden: HashMap::new(),
+        dropped: HashSet::new(),
         ready,
         pacer,
         cancel: CancelFlag::default(),
@@ -165,6 +196,14 @@ pub struct Walk {
     rules: Arc<WalkRules>,
     /// The folder each unfinished `dua-core` root stands for.
     branches: HashMap<usize, DirectoryId>,
+    /// Finds the folder an error is about, because `dua-core` only gives its path.
+    directories: Directories,
+    /// Hashes of the paths reported as unreadable.
+    reported: HashSet<u64>,
+    /// Folders with an error inside, and whether their permissions hide everything in them.
+    hidden: HashMap<DirectoryId, bool>,
+    /// Folders left out because they are inside a hidden one.
+    dropped: HashSet<DirectoryId>,
     ready: VecDeque<WalkEvent>,
     cancel: CancelFlag,
     pacer: Option<Pacer>,
@@ -231,11 +270,8 @@ impl Walk {
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
-                let path = error.path().unwrap_or(&self.root);
-                // Files come and go while a scan runs. One that has gone is not a problem.
-                if error.io_error().kind() != io::ErrorKind::NotFound {
-                    self.ready.push_back(unreadable(path, error.io_error()));
-                }
+                let path = error.path().unwrap_or(&self.root).to_path_buf();
+                self.unreadable(path, error.io_error());
                 return;
             }
         };
@@ -247,21 +283,30 @@ impl Walk {
             return;
         }
 
+        let directory = entry.directory_id.map(directory_id);
+        let parent = entry.parent_directory_id.map_or(ROOT, directory_id);
+        // Its folder can only be missing if permissions changed at this very moment.
+        let mut is_hidden = self.dropped.contains(&parent);
         let metadata = match entry.metadata.as_ref() {
             Some(Ok(metadata)) => Some(metadata),
-            Some(Err(error)) if error.kind() != io::ErrorKind::NotFound => {
-                self.ready.push_back(unreadable(&entry.path(), error));
+            Some(Err(error)) if !is_hidden => {
+                is_hidden = self.unreadable(entry.path(), error);
                 None
             }
             _ => None,
         };
+        if is_hidden {
+            self.dropped.extend(directory);
+            return;
+        }
         // A folder is kept without metadata, because its contents may still be reported.
         if metadata.is_none() && !entry.file_type.is_dir() {
             return;
         }
 
-        let kind = if let Some(id) = entry.directory_id {
-            let directory = directory_id(id);
+        let kind = if let Some(directory) = directory {
+            self.directories
+                .insert(&entry.parent_path, &entry.file_name, directory);
             if entry.parent_directory_id.is_none() {
                 self.branches.insert(branch, directory);
             }
@@ -289,7 +334,7 @@ impl Walk {
                     .contains(&entry.parent_path, &entry.file_name)
         });
         self.ready.push_back(WalkEvent::Found(FoundEntry {
-            parent: Some(entry.parent_directory_id.map_or(ROOT, directory_id)),
+            parent: Some(parent),
             kind,
             allocated_bytes: counted.map_or(0, |metadata| metadata.blocks() * 512),
             apparent_bytes: counted.map_or(0, |metadata| metadata.len()),
@@ -297,16 +342,112 @@ impl Walk {
             name: entry.file_name,
         }));
     }
+
+    /// Report an error for a path, unless it only repeats what has been reported.
+    ///
+    /// Returns whether the path is inside a folder that hides everything in it.
+    fn unreadable(&mut self, path: PathBuf, error: &io::Error) -> bool {
+        let cause = cause_of(error);
+        if cause == IssueCause::PermissionDenied
+            && path != self.root
+            && let Some(folder) = path.parent()
+        {
+            let directory = self.folder_of(folder);
+            let is_new = !self.hidden.contains_key(&directory);
+            let is_hidden = *self
+                .hidden
+                .entry(directory)
+                .or_insert_with(|| enter_error(folder).is_some());
+            if is_hidden {
+                if is_new {
+                    self.report(folder.to_path_buf(), directory, cause, error);
+                }
+                return true;
+            }
+        }
+        let directory = self.folder_of(&path);
+        self.report(path, directory, cause, error);
+        false
+    }
+
+    fn report(
+        &mut self,
+        path: PathBuf,
+        directory: DirectoryId,
+        cause: IssueCause,
+        error: &io::Error,
+    ) {
+        if self.reported.insert(self.directories.hash(&path)) {
+            self.ready.push_back(WalkEvent::Unreadable {
+                path,
+                directory,
+                cause,
+                message: error.to_string(),
+            });
+        }
+    }
+
+    /// The folder at this path, or the closest one above it.
+    fn folder_of(&self, path: &Path) -> DirectoryId {
+        path.ancestors()
+            .take_while(|path| *path != self.root)
+            .find_map(|path| self.directories.get(path))
+            .unwrap_or(ROOT)
+    }
+}
+
+/// Folders by path. It keeps only hashes, because a scan can have millions of folders and few
+/// errors. Two paths sharing a 64-bit hash would at worst mark the wrong folder.
+#[derive(Default)]
+struct Directories {
+    hasher: RandomState,
+    ids: HashMap<u64, DirectoryId>,
+}
+
+impl Directories {
+    fn insert(&mut self, parent: &Path, name: &OsStr, id: DirectoryId) {
+        self.ids.insert(self.hasher.hash_one((parent, name)), id);
+    }
+
+    fn get(&self, path: &Path) -> Option<DirectoryId> {
+        self.ids.get(&self.hash(path)).copied()
+    }
+
+    fn hash(&self, path: &Path) -> u64 {
+        match (path.parent(), path.file_name()) {
+            (Some(parent), Some(name)) => self.hasher.hash_one((parent, name)),
+            _ => self.hasher.hash_one(path),
+        }
+    }
+}
+
+/// Why nothing in a folder can be reached, if its permissions do not allow entering it.
+///
+/// A folder that may be read but not entered still lists names, and then every one of them fails.
+fn enter_error(folder: &Path) -> Option<io::Error> {
+    let error = fs::symlink_metadata(folder.join(".")).err()?;
+    (error.kind() == io::ErrorKind::PermissionDenied).then_some(error)
+}
+
+fn cause_of(error: &io::Error) -> IssueCause {
+    /// `EIO`, which has no stable [`io::ErrorKind`]. It is the same everywhere.
+    const INPUT_OUTPUT_ERROR: i32 = 5;
+    match error.kind() {
+        // It can also have been replaced by a file.
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => IssueCause::Disappeared,
+        io::ErrorKind::PermissionDenied => IssueCause::PermissionDenied,
+        io::ErrorKind::TimedOut
+        | io::ErrorKind::StaleNetworkFileHandle
+        | io::ErrorKind::NotConnected
+        | io::ErrorKind::HostUnreachable
+        | io::ErrorKind::NetworkUnreachable
+        | io::ErrorKind::NetworkDown => IssueCause::ReadError,
+        _ if error.raw_os_error() == Some(INPUT_OUTPUT_ERROR) => IssueCause::ReadError,
+        _ => IssueCause::Other,
+    }
 }
 
 /// `dua-core` numbers folders from zero, which is taken by the scan root here.
 fn directory_id(id: dua_core::DirectoryId) -> DirectoryId {
     id.index() + 1
-}
-
-fn unreadable(path: &Path, error: &io::Error) -> WalkEvent {
-    WalkEvent::Unreadable {
-        path: path.to_path_buf(),
-        message: error.to_string(),
-    }
 }

@@ -3,7 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 
 import type { ChangesResponse, TreeQuery } from '../composables/api';
 import { getChanges } from '../composables/api';
-import { formatBytes, formatChange } from '../composables/format';
+import { formatChange, formatSize } from '../composables/format';
 import { contains } from '../tree/path';
 
 type Change = ChangesResponse['changes'][number];
@@ -95,7 +95,7 @@ const canOpen = (item: Change) =>
             <template v-else>{{ shortPath(item.path) }}</template>
           </td>
           <td>{{ formatChange(changeOf(item)) }}</td>
-          <td>{{ isDeleted(item) ? 'deleted' : formatBytes(item.size_bytes) }}</td>
+          <td>{{ isDeleted(item) ? 'deleted' : formatSize(item.size_bytes, item.unreadable_count) }}</td>
         </tr>
       </tbody>
       <tfoot>
@@ -107,7 +107,7 @@ const canOpen = (item: Change) =>
         <tr>
           <td>Total</td>
           <td>{{ formatChange(total) }}</td>
-          <td>{{ formatBytes(response!.size_bytes) }}</td>
+          <td>{{ formatSize(response!.size_bytes, response!.unreadable_count) }}</td>
         </tr>
       </tfoot>
     </table>

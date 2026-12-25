@@ -13,6 +13,7 @@ import SizeHistory from '../components/SizeHistory.vue';
 import SearchPanel from '../components/SearchPanel.vue';
 import SignOutButton from '../components/SignOutButton.vue';
 import TreeMap from '../components/TreeMap.vue';
+import UnreadableLine from '../components/UnreadableLine.vue';
 import type { Disk, HistoryRange } from '../composables/api';
 import { getDisks, HISTORY_RANGES, listScans } from '../composables/api';
 import type { SearchHit } from '../composables/api';
@@ -234,6 +235,7 @@ watchEffect(() => {
         </template>
       </TreeMap>
       <DescriptionLine :tree="tree" :status="status" :from="from" :box="described" :is-old-scan="!!scanId" :disk="disk" />
+      <UnreadableLine :tree="tree" :scan-id="scanId" />
       <SizeHistory
         v-if="historyRange && tree.scan"
         :key="status?.completed_scan?.id"

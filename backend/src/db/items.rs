@@ -46,6 +46,8 @@ pub struct State {
     pub apparent_size_bytes: u64,
     pub file_count: u64,
     pub child_count: u64,
+    /// How many files and folders inside could not be read.
+    pub unreadable_count: u64,
     /// Milliseconds since 1970.
     pub modified_at: Option<i64>,
 }
@@ -58,6 +60,7 @@ impl State {
         apparent_size_bytes: 0,
         file_count: 0,
         child_count: 0,
+        unreadable_count: 0,
         modified_at: None,
     };
 
@@ -72,6 +75,7 @@ impl State {
             apparent_size_bytes: row.get("apparent_size_bytes")?,
             file_count: row.get("file_count")?,
             child_count: row.get("child_count")?,
+            unreadable_count: row.get("unreadable_count")?,
             modified_at: row.get("modified_at")?,
         })
     }
@@ -95,17 +99,11 @@ pub fn id(connection: &Connection, parent: ItemId, name: &str) -> rusqlite::Resu
         .optional()
 }
 
-/// Every scan in which an item changed, oldest first, with its size or `None` if it was removed.
-pub fn sizes(connection: &Connection, item: ItemId) -> rusqlite::Result<Vec<(i64, Option<u64>)>> {
+/// Every scan in which an item changed, oldest first, with what it became.
+pub fn states(connection: &Connection, item: ItemId) -> rusqlite::Result<Vec<(i64, State)>> {
     connection
         .prepare_cached("SELECT * FROM item_change WHERE item_id = ?1 ORDER BY scan_id")?
-        .query_map([item], |row| {
-            let state = State::read(row)?;
-            Ok((
-                row.get("scan_id")?,
-                state.exists().then_some(state.size_bytes),
-            ))
-        })?
+        .query_map([item], |row| Ok((row.get("scan_id")?, State::read(row)?)))?
         .collect()
 }
 

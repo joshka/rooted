@@ -98,8 +98,23 @@ impl View<'_> {
         root.node.apparent_size_bytes =
             small.apparent_size_bytes + sum(|node| node.apparent_size_bytes);
         root.node.file_count = small.file_count + sum(|node| node.file_count);
+        root.node.unreadable_count =
+            self.unreadable_in_root(running)? + sum(|node| node.unreadable_count);
         root.node.child_count = small.count + contents.listed.len() as u64;
         Ok(Some(root))
+    }
+
+    /// How much could not be read directly in the root, which belongs to no branch.
+    fn unreadable_in_root(&self, running: &Running<'_>) -> rusqlite::Result<u64> {
+        let Some(root) = self.saved_root()? else {
+            return Ok(running.found.tree.unreadable_directly_in(0));
+        };
+        let listed = self.contents(&root)?.listed;
+        let inside = listed.iter().map(|child| child.node.unreadable_count);
+        Ok(root
+            .node
+            .unreadable_count
+            .saturating_sub(inside.sum::<u64>()))
     }
 
     /// Find a file or folder by its full path. Small files are not found.
@@ -340,6 +355,7 @@ fn path_node(
         apparent_size_bytes: state.apparent_size_bytes,
         file_count: state.file_count,
         child_count: state.child_count,
+        unreadable_count: state.unreadable_count,
         modified_at: state.modified_at.and_then(DateTime::from_timestamp_millis),
         freshness,
         source_scan_id: Some(scan_id),

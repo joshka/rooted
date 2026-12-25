@@ -30,8 +30,8 @@ capabilities, and it cannot gain any.
 There are two ways to run it:
 
 - **As a normal user**, which is the default. The container runs as user and group 1000 and sees what
-  that user can read. Folders it cannot read are listed as scan issues and are missing from the
-  totals. Set `user: "1001:1001"` to run as someone else.
+  that user can read. The page lists the folders it cannot read, and marks the sizes that leave them
+  out. Set `user: "1001:1001"` to run as someone else.
 - **As root, with the scanned folder mounted read-only.** This sees everything. Uncomment `user` and
   `cap_add` in the Compose file. Root in the container normally has a dozen or so capabilities. This
   leaves only `DAC_OVERRIDE`, which skips file permission checks. The `:ro` on the volume still stops

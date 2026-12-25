@@ -95,6 +95,23 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (scan_id, path)
     ) WITHOUT ROWID;
 ",
+    "
+    -- How many files and folders inside a folder could not be read.
+    ALTER TABLE item_change ADD COLUMN unreadable_count INTEGER NOT NULL DEFAULT 0;
+
+    ALTER TABLE scan_issue ADD COLUMN cause TEXT NOT NULL DEFAULT 'other';
+    UPDATE scan_issue SET cause = 'permission_denied'
+        WHERE message LIKE 'Permission denied%' OR message LIKE 'Operation not permitted%';
+    -- Every issue, including those past the number of paths stored for a scan.
+    CREATE TABLE scan_issue_count (
+        scan_id INTEGER NOT NULL,
+        cause TEXT NOT NULL,
+        count INTEGER NOT NULL,
+        PRIMARY KEY (scan_id, cause)
+    ) WITHOUT ROWID;
+    INSERT INTO scan_issue_count
+        SELECT scan_id, cause, count(*) FROM scan_issue GROUP BY scan_id, cause;
+",
 ];
 
 /// How long to wait for a lock held by another process, such as a backup.

@@ -136,6 +136,11 @@ pub fn save_subtree(
             after.apparent_size_bytes,
         );
         state.file_count = shift(state.file_count, before.file_count, after.file_count);
+        state.unreadable_count = shift(
+            state.unreadable_count,
+            before.unreadable_count,
+            after.unreadable_count,
+        );
         if index == parent && !after.exists() {
             state.child_count = state.child_count.saturating_sub(1);
         }

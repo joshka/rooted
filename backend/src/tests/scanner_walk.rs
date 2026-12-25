@@ -50,8 +50,14 @@ fn scan_with(root: &Path, mounts: SkippedMounts) -> Scanned {
             WalkEvent::Found(entry) => {
                 tree.add(entry).unwrap();
             }
-            WalkEvent::Unreadable { path, message } => {
+            WalkEvent::Unreadable {
+                path,
+                directory,
+                message,
+                ..
+            } => {
                 assert!(!message.is_empty());
+                tree.add_unreadable(directory).unwrap();
                 let path = path.strip_prefix(root).unwrap();
                 unreadable.push(path.to_string_lossy().into_owned());
             }

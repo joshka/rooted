@@ -41,19 +41,10 @@ impl Repository {
             let Some(root) = view.root()? else {
                 return Ok(None);
             };
-            // Only a full scan has looked everywhere for unreadable paths.
-            let unreadable_paths = connection.query_row(
-                "SELECT count(*) FROM scan_issue WHERE scan_id = (
-                     SELECT max(id) FROM scan
-                     WHERE root_path = ?1 AND status = ?2 AND partial_path IS NULL
-                 )",
-                params![root_path, ScanStatus::Completed.as_str()],
-                |row| row.get(0),
-            )?;
             Ok(Some(CompletedScan {
                 size_bytes: root.node.size_bytes,
                 file_count: root.node.file_count,
-                unreadable_paths,
+                unreadable_paths: root.node.unreadable_count,
             }))
         })?;
         let last_ended = self.read(|connection| {

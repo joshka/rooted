@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 
 import type { TreeNode } from '../composables/api';
-import { formatBytes } from '../composables/format';
+import { formatSize } from '../composables/format';
 import type { Box, Rect, Target } from '../tree/layout';
 import { boxAt, layoutTree } from '../tree/layout';
 import type { Paint } from '../tree/paint';
@@ -134,7 +134,7 @@ function leave(layer: Element, done: () => void) {
     :class="{ live: isLive }"
     role="region"
     tabindex="-1"
-    :aria-label="`${node.name}, ${formatBytes(node.size_bytes)}`"
+    :aria-label="`${node.name}, ${formatSize(node.size_bytes, node.unreadable_count)}`"
     @pointerdown="pressed = node"
   >
     <Transition :css="false" @enter="(layer, done) => animate(layer, true, done)" @leave="leave">
