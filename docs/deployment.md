@@ -150,7 +150,26 @@ There are two speeds, and both find the same things:
 Scheduled scans are `gentle` and manual ones `normal`. Change this with `ROOTED_SCHEDULED_SPEED` and
 `ROOTED_MANUAL_SPEED`, or `scheduled_speed` and `manual_speed` for one root in the config file.
 
-The effect of either speed on another program reading the same spinning disk has not been measured.
+On spinning disks, a `normal` scan slows other programs a lot and a `gentle` one much less. We
+measured another program reading a large file on a NAS while rooted 0.2.0 scanned the same disks:
+
+| Other program's reads       | No scan  | During `gentle` | During `normal` |
+| --------------------------- | -------- | --------------- | --------------- |
+| Random 64 KiB, speed        | 3.4 MB/s | 2.6 MB/s        | 1.2 MB/s        |
+| Random 64 KiB, mean wait    | 18 ms    | 25 ms           | 52 ms           |
+| Random 64 KiB, slowest 5%   | 32 ms    | 48 ms           | 136 ms          |
+| Sequential 1 MiB, speed     | 371 MB/s | 352 MB/s        | 108 MB/s        |
+
+The slowest 5% of reads waited at least the time shown. The sequential difference for `gentle` is
+within the variation between runs. In exchange, `gentle` scanned about a fifth as many files in the
+same time.
+
+These are averages of three runs at each scan speed on one machine, so expect different numbers on
+yours. It had three 7200 rpm disks in RAID 5 with btrfs, a two-core CPU and Linux 4.4. Two things
+may have made the effect look smaller than it would be elsewhere:
+
+- An SSD cache served part of every scan.
+- The `cfq` I/O scheduler obeys the low disk priority that `gentle` asks for. Not all schedulers do.
 
 ## Config File
 
