@@ -36,6 +36,22 @@ Starts a scan and returns `{"scan": ..., "queued": false}`. Only one scan runs a
 another root is being scanned it returns `{"scan": null, "queued": true}` and starts later. Returns
 `409` if the root is already being scanned or waiting.
 
+### Rescanning one folder
+
+Add `"path": "/scan/media/films"` to read only that folder. It must be inside the root, with no `..`
+or symlinks on the way, and the root must have been scanned before (`409` if not). It waits its turn
+and can be cancelled like any scan. A path equal to the root is an ordinary scan.
+
+When it finishes, the current view shows the folder as it is now, and the folders above it change by
+as much as it did. A deleted folder is shown as removed. `/api/tree` lists the folders that are newer
+than its `scan` in `rescans`.
+
+A rescan is not a point in the history. It is left out of the scan list except while it runs, it
+cannot be compared, and earlier scans read as before. The next full scan replaces it.
+
+A file with hard links both inside and outside the folder may be counted in both places until the
+next full scan.
+
 ## `POST /api/scans/:id/cancel`
 
 Asks a running scan to stop. Returns `202` with the scan, `404` if there is no such scan, or `409` if

@@ -70,6 +70,10 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (root_path, taken_at)
     ) WITHOUT ROWID;
 ",
+    "
+    -- The folder read by a rescan of part of a root, and NULL for a full scan.
+    ALTER TABLE scan ADD COLUMN partial_path TEXT;
+",
 ];
 
 /// How long to wait for a lock held by another process, such as a backup.

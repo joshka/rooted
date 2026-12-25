@@ -3,10 +3,13 @@
 use std::cmp::Reverse;
 use std::collections::HashMap;
 
+use rusqlite::Connection;
+
+use super::partial::rescans_since;
 use super::view::{View, ViewNode, name_of};
 use super::{Repository, build_breadcrumbs, get_scan};
 use crate::domain::{
-    EntryType, Freshness, OtherNodes, PathNode, ScanStatus, TreeNode, TreeResponse,
+    EntryType, Freshness, OtherNodes, PathNode, Scan, ScanStatus, TreeNode, TreeResponse,
 };
 
 /// How many children are listed at each level.
@@ -37,10 +40,21 @@ impl Repository {
                 None if scan_id.is_some() => return Ok(None),
                 None => (None, None),
             };
+            // A rescan of one folder runs beside the full scan being shown.
+            let running_scan = match running_scan {
+                None if scan_id.is_none() => running_rescan(view.connection, root_path)?,
+                running => running,
+            };
+            let rescans = match (&scan, scan_id) {
+                (Some(scan), None) => rescans_since(view.connection, root_path, scan.id)?,
+                _ => Vec::new(),
+            };
             let compare_scan = match compare_scan_id {
                 Some(id) => {
                     let scan = get_scan(view.connection, id)?.filter(|scan| {
-                        scan.root_path == root_path && scan.status == ScanStatus::Completed
+                        scan.root_path == root_path
+                            && scan.status == ScanStatus::Completed
+                            && scan.partial_path.is_none()
                     });
                     if scan.is_none() {
                         return Ok(None);
@@ -67,6 +81,7 @@ impl Repository {
             Ok(Some(TreeResponse {
                 root_path: root_path.to_string(),
                 path: path.to_string(),
+                rescans,
                 scan,
                 running_scan,
                 compare_scan,
@@ -74,6 +89,19 @@ impl Repository {
                 node,
             }))
         })
+    }
+}
+
+fn running_rescan(connection: &Connection, root_path: &str) -> anyhow::Result<Option<Scan>> {
+    let id: Option<i64> = connection
+        .prepare_cached(
+            "SELECT max(id) FROM scan
+             WHERE root_path = ?1 AND status = 'running' AND partial_path IS NOT NULL",
+        )?
+        .query_row([root_path], |row| row.get(0))?;
+    match id {
+        Some(id) => get_scan(connection, id),
+        None => Ok(None),
     }
 }
 

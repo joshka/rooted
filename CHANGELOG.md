@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 - Add `GET /api/disks`, with the used and free space of each root's disk and an estimate of when it
   will be full. See `docs/disk-space.md`.
+- Rescan a single folder by passing `path` to `POST /api/scans/run`.
 - Run scheduled scans gently by default: one low-priority thread that rests as long as it works.
 - Scan each root daily at 03:00 by default, configurable with `ROOTED_SCHEDULE` or per root in the
   config file, and run only one scan at a time. `ROOTED_SCAN_INTERVAL_SECONDS` is deprecated, and no

@@ -93,6 +93,7 @@ impl AppState {
                 for root in due.iter().filter_map(|path| state.config.root(path)) {
                     let job = Job {
                         root: root.path.clone(),
+                        folder: None,
                         rules: root.rules_at(root.scheduled_speed),
                         label: Some("scheduled scan".into()),
                     };

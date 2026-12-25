@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use tracing::{error, info};
 
 use super::cancel::{CancelFlag, lock};
-use super::{ScanRules, run_scan};
+use super::{ScanRules, run};
 use crate::db::Repository;
 use crate::domain::Scan;
 
@@ -15,6 +15,8 @@ use crate::domain::Scan;
 #[derive(Clone, Debug)]
 pub struct Job {
     pub root: PathBuf,
+    /// A folder inside the root to rescan, in place of the whole root.
+    pub folder: Option<PathBuf>,
     pub rules: ScanRules,
     pub label: Option<String>,
 }
@@ -44,6 +46,7 @@ struct State {
 
 struct Running {
     root: PathBuf,
+    folder: Option<PathBuf>,
     scan_id: i64,
     cancel: CancelFlag,
 }
@@ -59,8 +62,13 @@ impl ScanQueue {
     /// Start a scan now if nothing else is running, or else queue it.
     pub fn request(self: &Arc<Self>, job: Job) -> anyhow::Result<Requested> {
         let mut state = lock(&self.state);
-        let duplicate = state.running.as_ref().is_some_and(|r| r.root == job.root)
-            || state.waiting.iter().any(|waiting| waiting.root == job.root);
+        // A full scan covers any folder, but a folder's rescan does not stand in for a full scan.
+        let covers = |root: &PathBuf, folder: &Option<PathBuf>| {
+            *root == job.root && (folder.is_none() || *folder == job.folder)
+        };
+        let running = state.running.as_ref();
+        let duplicate = running.is_some_and(|r| covers(&r.root, &r.folder))
+            || state.waiting.iter().any(|w| covers(&w.root, &w.folder));
         if duplicate {
             return Ok(Requested::Duplicate);
         }
@@ -101,18 +109,22 @@ impl ScanQueue {
 
     fn start(self: &Arc<Self>, state: &mut State, job: Job) -> anyhow::Result<Scan> {
         let root = job.root.to_string_lossy();
-        let scan = self.repository.start_scan(&root, job.label)?;
+        let folder = job.folder.as_deref().map(Path::to_string_lossy);
+        let scan = self
+            .repository
+            .start_partial_scan(&root, folder.as_deref(), job.label)?;
         let scan_id = scan.id;
         info!("starting scan {scan_id} for {root}");
         let cancel = CancelFlag::default();
         state.running = Some(Running {
             root: job.root.clone(),
+            folder: job.folder.clone(),
             scan_id,
             cancel: cancel.clone(),
         });
         let repository = Arc::clone(&self.repository);
         let task = tokio::task::spawn_blocking(move || {
-            run_scan(repository, scan_id, job.root, job.rules, cancel)
+            run(repository, scan_id, job.root, job.folder, job.rules, cancel)
         });
         let queue = Arc::clone(self);
         tokio::spawn(async move {

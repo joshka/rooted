@@ -8,6 +8,7 @@ mod disk;
 mod history;
 mod live;
 mod progress;
+mod rescan;
 mod retention;
 mod scan_merge;
 mod scanner;
