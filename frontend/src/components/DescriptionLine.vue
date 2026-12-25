@@ -3,7 +3,7 @@ import { computed } from 'vue';
 
 import type { Disk, Status, TreeResponse } from '../composables/api';
 import { formatBytes, formatChange, formatDate, formatDisk } from '../composables/format';
-import { statusDetail, statusText } from '../composables/statusText';
+import { rescanText, statusDetail, statusText } from '../composables/statusText';
 import type { Box } from '../tree/layout';
 import { changeOf } from '../tree/layout';
 
@@ -48,7 +48,9 @@ const text = computed(() => {
     const time = tree.scan.completed_at ?? tree.scan.started_at;
     return [summary, `As it was on ${new Date(time).toLocaleString()}`];
   }
-  return [statusDetail(status) ?? summary, statusText(status, tree.scan)];
+  const state = statusText(status, tree.scan);
+  const rescan = status?.running_scan ? null : rescanText(tree.rescans, tree.path);
+  return [statusDetail(status) ?? summary, rescan ? `${state}. ${rescan}` : state];
 });
 </script>
 

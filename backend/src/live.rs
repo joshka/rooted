@@ -38,6 +38,8 @@ pub struct Status {
     pub completed_scan: Option<Scan>,
     /// The newest scan that ended, if it failed or was interrupted.
     pub failed_scan: Option<Scan>,
+    /// The newest rescan of one folder that ended, so that screens can tell when to reload.
+    pub last_rescan: Option<Scan>,
 }
 
 /// Reads the status of one root.
@@ -71,13 +73,22 @@ impl StatusReader {
             }
             None => None,
         };
+        // The last full scan says nothing about how long a rescan of one folder takes.
+        let is_full = running_scan
+            .as_ref()
+            .is_some_and(|scan| scan.partial_path.is_none());
         let estimated_percent = match (&progress, &completed_scan) {
-            (Some(progress), Some(completed)) => {
+            (Some(progress), Some(completed)) if is_full => {
                 estimate_percent(progress.files_processed, self.files_in(completed.id)?)
             }
             _ => None,
         };
+        let last_rescan = self.repository.last_rescan(&self.root_path)?;
         let ended = scans.iter().find(|scan| scan.status != ScanStatus::Running);
+        let ended = last_rescan
+            .as_ref()
+            .filter(|rescan| ended.is_none_or(|scan| scan.id < rescan.id))
+            .or(ended);
         Ok(Status {
             root_path: self.root_path.clone(),
             progress,
@@ -88,6 +99,7 @@ impl StatusReader {
                 .filter(|scan| matches!(scan.status, ScanStatus::Failed | ScanStatus::Abandoned))
                 .cloned(),
             completed_scan,
+            last_rescan,
         })
     }
 

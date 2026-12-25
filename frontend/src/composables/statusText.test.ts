@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import type { Scan, Status } from './api';
-import { announcement, statusDetail, statusText } from './statusText';
+import { announcement, statusDetail, statusText, rescanText } from './statusText';
 
 const scan = (id: number, status: Scan['status'], error: string | null = null): Scan => ({
   id,
@@ -11,6 +11,7 @@ const scan = (id: number, status: Scan['status'], error: string | null = null): 
   status,
   label: null,
   previous_scan_id: null,
+  partial_path: null,
   error_message: error,
 });
 const idle: Status = {
@@ -21,6 +22,7 @@ const idle: Status = {
   queued: false,
   completed_scan: scan(1, 'completed'),
   failed_scan: null,
+  last_rescan: null,
 };
 const running: Status = {
   ...idle,
@@ -62,4 +64,12 @@ test('announces only the start and end of a scan', () => {
   expect(announcement(idle, idle)).toBeNull();
   expect(announcement(running, failed)).toBe('Scan failed');
   expect(announcement(running, idle)).toBe('Scan stopped');
+});
+
+test('a rescan is described for the folder itself, for part of it, or not at all', () => {
+  const rescans = [{ path: '/scan/films', completed_at: '2027-01-01T00:00:00Z' }];
+  const now = Date.parse('2027-01-01T02:00:00Z');
+  expect(rescanText(rescans, '/scan/films/old', now)).toMatch(/^This folder is newer/);
+  expect(rescanText(rescans, '/scan', now)).toMatch(/^Part of this/);
+  expect(rescanText(rescans, '/scan/films-2', now)).toBeNull();
 });

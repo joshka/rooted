@@ -11,8 +11,8 @@ use rusqlite::{Connection, Transaction, params};
 
 use super::items::{self, Item, Kind, NO_PARENT};
 use super::save::{self, Save};
-use super::{Repository, latest_completed_id};
-use crate::domain::Rescan;
+use super::{Repository, get_scan, latest_completed_id};
+use crate::domain::{Rescan, Scan};
 use crate::scanner::tree::ScanTree;
 
 impl Repository {
@@ -32,6 +32,22 @@ impl Repository {
             let mut known = std::path::PathBuf::from(root_path);
             known.extend(below.take(chain.len().saturating_sub(1)));
             Ok((!chain.is_empty()).then_some(known))
+        })
+    }
+
+    /// The newest rescan of a folder of this root that has ended, however it did.
+    pub fn last_rescan(&self, root_path: &str) -> anyhow::Result<Option<Scan>> {
+        self.read(|connection| {
+            let id: Option<i64> = connection
+                .prepare_cached(
+                    "SELECT max(id) FROM scan
+                     WHERE root_path = ?1 AND status <> 'running' AND partial_path IS NOT NULL",
+                )?
+                .query_row([root_path], |row| row.get(0))?;
+            match id {
+                Some(id) => get_scan(connection, id),
+                None => Ok(None),
+            }
         })
     }
 

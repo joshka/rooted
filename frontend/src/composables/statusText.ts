@@ -32,6 +32,22 @@ export function announcement(before: Status | null, after: Status | null): strin
   if (is !== undefined) return was === is ? null : 'Scan started';
   // Compare results as well, because a short scan can end before it is seen running.
   if (after.completed_scan?.id !== before.completed_scan?.id) return 'Scan finished';
+  const rescan = after.last_rescan;
+  if (rescan?.status === 'completed' && rescan.id !== before.last_rescan?.id) return 'Scan finished';
   if (after.failed_scan && after.failed_scan.id !== before.failed_scan?.id) return 'Scan failed';
   return was === undefined ? null : 'Scan stopped';
+}
+
+/** Say that what is on screen includes something read since the last full scan, or null. */
+export function rescanText(
+  rescans: Array<{ path: string; completed_at: string }>,
+  folder: string,
+  now = Date.now(),
+): string | null {
+  const isInside = (path: string, parent: string) =>
+    path === parent || path.startsWith(parent.endsWith('/') ? parent : `${parent}/`);
+  const newest = rescans.filter((rescan) => isInside(folder, rescan.path)).at(-1);
+  if (newest) return `This folder is newer than the rest, rescanned ${formatAgo(newest.completed_at, now)}`;
+  const within = rescans.filter((rescan) => isInside(rescan.path, folder)).at(-1);
+  return within ? `Part of this was rescanned ${formatAgo(within.completed_at, now)}` : null;
 }
