@@ -23,6 +23,7 @@ pub mod history;
 mod items;
 mod partial;
 pub mod retention;
+mod roots;
 pub mod running;
 mod save;
 mod schema;

@@ -178,6 +178,11 @@ The file replaces `ROOTED_SCAN_ROOTS`, `ROOTED_SCAN_EXCLUDE`, `ROOTED_CROSS_FILE
 `ROOTED_SCAN_INTERVAL_SECONDS`) as well stops startup. A mistake in the file also stops startup,
 with a message naming the line.
 
+The `id` is what ties a root to its history. Change its `path`, for example after mounting the disk
+somewhere else, and the history moves with it at the next start. It is not moved onto a path that
+already has history of its own. With `ROOTED_SCAN_ROOTS` the path is the ID, so a changed path starts
+a new history.
+
 With either method, a root may not be inside another root that would also count it. A separate disk
 mounted inside a root is fine unless the outer root crosses filesystems. A root that is missing at
 startup is logged and kept, and the other roots work as usual.

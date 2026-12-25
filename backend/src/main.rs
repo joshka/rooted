@@ -54,6 +54,15 @@ async fn main() -> anyhow::Result<()> {
     repository
         .mark_running_scans_abandoned()
         .context("mark abandoned scans")?;
+    let paths: Vec<_> = config
+        .roots
+        .iter()
+        .map(|root| (root.id.as_str(), root.path.to_string_lossy()))
+        .collect();
+    let paths: Vec<_> = paths.iter().map(|(id, path)| (*id, &**path)).collect();
+    repository
+        .follow_roots(&paths)
+        .context("move history to where each root is now")?;
     let auth = Auth::new(auth_settings, &auth::secret_path(&config.database_path)?)
         .context("set up sign-in")?;
     let state = Arc::new(AppState::new(config.clone(), repository));
