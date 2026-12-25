@@ -743,3 +743,10 @@ fn the_secret_sits_beside_the_database() {
     let path = super::secret_path(Path::new("/data/rooted.db")).unwrap();
     assert_eq!(path, Path::new("/data/session.key"));
 }
+
+/// `url` 2.5.8 overflowed the stack on this, which let anyone stop the server.
+#[test]
+fn deeply_nested_blob_urls_are_not_followed() {
+    let next = "blob:".repeat(300_000);
+    assert_eq!(local_path(Some(&next)), "/");
+}
