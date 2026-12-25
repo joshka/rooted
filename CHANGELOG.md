@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
   `docs/alerts.md`.
 - Show the free space of the disk, and when it will be full, under the treemap.
 - Show how long the last scan took and when the next one is due.
+- List the roots with their size, free space and last scan when there are several. API calls without
+  `root_path` are then refused instead of using the first root.
 - Keep a root's history when its path changes in the config file.
 - Show the size of any folder over time. Choosing a point opens the treemap as it was at that scan.
 - Add Prometheus metrics at `GET /metrics`, off unless `ROOTED_METRICS=true`. See

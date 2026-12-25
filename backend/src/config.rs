@@ -158,6 +158,9 @@ impl Config {
     /// Validate that an API request only targets a root configured for this deployment.
     pub fn resolve_requested_root(&self, root: Option<&str>) -> anyhow::Result<PathBuf> {
         let Some(requested) = root.map(Path::new) else {
+            if self.roots.len() > 1 {
+                bail!("several roots are configured, so say which one with root_path");
+            }
             return Ok(self.default_root().path.clone());
         };
         // A missing root can still be asked for by its configured path, to see its history.

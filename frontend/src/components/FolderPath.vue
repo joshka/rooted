@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
 
-const props = defineProps<{ breadcrumbs: Array<{ path: string; name: string }> }>();
+const props = defineProps<{
+  breadcrumbs: Array<{ path: string; name: string }>;
+  /** Whether there is a list of roots above this one. */
+  hasList?: boolean;
+}>();
 const emit = defineEmits<{ open: [path: string] }>();
 
 const nav = ref<HTMLElement | null>(null);
@@ -19,6 +23,10 @@ watch(
 
 <template>
   <nav ref="nav" class="folder-path" aria-label="Folder">
+    <template v-if="hasList">
+      <RouterLink to="/" aria-current-value="false">Folders</RouterLink>
+      <span aria-hidden="true">/</span>
+    </template>
     <template v-for="(crumb, index) in breadcrumbs" :key="crumb.path">
       <span v-if="index > 0" aria-hidden="true">/</span>
       <button

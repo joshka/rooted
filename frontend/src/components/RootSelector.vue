@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ roots: string[]; selected: string }>();
+defineProps<{ roots: Array<{ path: string; name: string }>; selected: string }>();
 const emit = defineEmits<{ change: [value: string] }>();
 </script>
 
@@ -9,6 +9,7 @@ const emit = defineEmits<{ change: [value: string] }>();
     :value="selected"
     @change="emit('change', ($event.target as HTMLSelectElement).value)"
   >
-    <option v-for="root in roots" :key="root" :value="root">{{ root }}</option>
+    <option value="">All folders</option>
+    <option v-for="root in roots" :key="root.path" :value="root.path">{{ root.name }}</option>
   </select>
 </template>

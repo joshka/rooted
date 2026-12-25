@@ -78,6 +78,8 @@ path = "{dir}/gone"
     // A missing root is kept and can still be asked for.
     let gone = dir.join("gone");
     assert_eq!(config.resolve_requested_root(gone.to_str()).unwrap(), gone);
+    // With several roots, none of them is assumed.
+    assert!(config.resolve_requested_root(None).is_err());
 }
 
 #[test]
