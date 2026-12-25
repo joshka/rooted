@@ -120,3 +120,55 @@ test('fills in by itself when a running scan finishes', async ({ page }) => {
   await expect(page.getByText('Folders appear here as they finish.')).toBeVisible();
   await expect(folder(page, 'alpha')).toBeVisible();
 });
+
+/** Pretend a scan is running, without events, so the page has to ask for each status itself. */
+async function pretendToScan(page: Page, percents: number[]) {
+  await page.route('**/api/events*', (route) => route.fulfill({ status: 503 }));
+  await page.route('**/api/status*', async (route) => {
+    const response = await route.fetch();
+    const status = await response.json();
+    status.running_scan = { ...status.completed_scan, id: 999, status: 'running', completed_at: null };
+    status.estimated_percent = percents.length > 1 ? percents.shift() : percents[0];
+    status.progress = {
+      scan_id: 999,
+      current_path: '/somewhere/deep',
+      files_processed: 1200,
+      dirs_processed: 34,
+      bytes_observed: 2048,
+      updated_at: new Date().toISOString(),
+    };
+    await route.fulfill({ response, json: status });
+  });
+}
+
+test('progress moves by itself, even without events', async ({ page }) => {
+  await pretendToScan(page, [40, 41]);
+  await page.goto('/');
+  await expect(page.getByText('Scanning, 40%')).toBeVisible();
+  await expect(page.getByText('1,234 items, 2.0 KiB so far, reading /somewhere/deep')).toBeVisible();
+  await expect(page.getByText('Scanning, 41%')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop scan' })).toBeEnabled();
+});
+
+test('a click opens what was pressed, even if the layout changes under the pointer', async ({ page }) => {
+  await pretendToScan(page, [40]);
+  let betaIsHuge = false;
+  let changedResponses = 0;
+  await page.route('**/api/tree*', async (route) => {
+    const response = await route.fetch();
+    const tree = await response.json();
+    if (betaIsHuge && tree.path === tree.root_path) {
+      tree.node.children.find((child: { name: string }) => child.name === 'beta').size_bytes *= 1000;
+      changedResponses += 1;
+    }
+    await route.fulfill({ response, json: tree });
+  });
+  await page.goto('/');
+  const alpha = await folder(page, 'alpha').boundingBox();
+  await page.mouse.move(alpha!.x + alpha!.width / 2, alpha!.y + alpha!.height / 2);
+  await page.mouse.down();
+  betaIsHuge = true;
+  await expect.poll(() => changedResponses).toBeGreaterThan(1);
+  await page.mouse.up();
+  await expect(currentFolder(page)).toHaveText('alpha');
+});

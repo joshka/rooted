@@ -13,6 +13,7 @@ mod db;
 mod domain;
 mod frontend;
 mod health;
+mod live;
 mod scanner;
 mod scheduler;
 

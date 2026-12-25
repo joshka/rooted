@@ -28,7 +28,8 @@ All notable changes to this project will be documented in this file.
   add them to `ROOTED_SCAN_ROOTS` to keep them.
 - Replace the overview, treemap and path detail pages with one screen: a treemap that shows two levels
   of folders at once. Old links still work.
-- Update the page by itself while a scan is running.
+- Show live progress while a scan runs, with an estimated percentage after the first scan and a button
+  to stop it.
 - Leave out snapshot folders by default, configurable with `ROOTED_SCAN_EXCLUDE`.
 - **Start a new database.** Scans made by 0.1.0 are not converted. On first start the old file is
   renamed, from `rooted.db` to `rooted.old.db`, and can be deleted when you no longer need it.

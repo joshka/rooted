@@ -16,7 +16,7 @@ const showSize = computed(() => props.box.rect.w > 100 + props.box.name.length *
 </script>
 
 <template>
-  <div class="folder" role="group" :aria-label="box.name" :style="{ background: folderColor(tone) }">
+  <div class="folder" role="group" :aria-label="box.name" :style="{ background: folderColor(tone, box.isWaiting) }">
     <button
       class="folder-band"
       :data-path="box.path"
@@ -35,7 +35,7 @@ const showSize = computed(() => props.box.rect.w > 100 + props.box.name.length *
       v-for="child in box.children"
       :key="child.key"
       :box="child"
-      :color="tileColor(tone, child.index)"
+      :color="tileColor(tone, child.index, child.isWaiting)"
       :data-path="child.kind === 'more' ? undefined : child.path"
       :style="position(child.rect)"
       @click="child.opens ? emit('open', child.opens) : emit('describe', child)"

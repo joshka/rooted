@@ -58,6 +58,28 @@ Returns the effective scan context, including:
 - live counters while the scan is running
 - recent `scan_issue` rows
 
+## `GET /api/status`
+
+Query parameters:
+
+- `root_path` optional configured root
+
+Returns what is happening to the root right now:
+
+- `running_scan` and its live counters in `progress`, or null
+- `estimated_percent`: how much of the running scan is done, from 0 to 99, judging by the number of
+  files in the previous one. It is null on a first scan.
+- `queued`: whether a scan of this root is waiting for another root's scan to finish
+- `completed_scan`: the newest scan that completed
+- `failed_scan`: the newest scan that ended, if it failed or was interrupted
+
+## `GET /api/events`
+
+Takes the same parameter and sends the same status as
+[server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events): once when
+connected, then when it changes, at most twice a second. An unchanged status is sent again every 10
+seconds, so a proxy needs an idle timeout longer than that, and must not buffer the response.
+
 ## Sizes
 
 Every file and folder has two sizes:

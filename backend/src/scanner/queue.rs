@@ -94,6 +94,11 @@ impl ScanQueue {
         }
     }
 
+    /// Whether the server is shutting down.
+    pub fn is_stopping(&self) -> bool {
+        lock(&self.state).stopping
+    }
+
     fn start(self: &Arc<Self>, state: &mut State, job: Job) -> anyhow::Result<Scan> {
         let root = job.root.to_string_lossy();
         let scan = self.repository.start_scan(&root, job.label)?;

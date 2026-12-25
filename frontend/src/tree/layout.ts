@@ -24,6 +24,8 @@ export interface Box {
   /** The item's path, or for `more` the path of the folder its items are in. */
   path: string;
   size: number;
+  /** A scan is running and has not reached this yet. */
+  isWaiting: boolean;
   /** What a click opens, or null if there is nothing to open. */
   opens: Target | null;
   /** Position inside the parent box. */
@@ -121,6 +123,7 @@ function itemsToDraw(node: TreeNode, from: number, area: number): Item[] {
       name: child.name,
       path: child.path,
       size: child.size_bytes,
+      isWaiting: child.freshness === 'stale',
       opens: isFolder ? { path: child.path, from: 0 } : null,
       node: child,
     };
@@ -134,6 +137,7 @@ function itemsToDraw(node: TreeNode, from: number, area: number): Item[] {
       name: `${count.toLocaleString()} more`,
       path: node.path,
       size: folded.reduce((sum, child) => sum + child.size_bytes, other.size_bytes),
+      isWaiting: folded.length > 0 && folded.every((child) => child.freshness === 'stale'),
       opens: folded.length > 0 ? { path: node.path, from: from + shown } : null,
     });
   }

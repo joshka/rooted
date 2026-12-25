@@ -17,6 +17,7 @@ use crate::capacity;
 use crate::config::Root;
 use crate::domain::RunScanRequest;
 use crate::domain::{ChangesResponse, Scan, TreeResponse};
+use crate::live::{self, StatusReader};
 use crate::scanner::queue::{Job, Requested};
 
 /// Query parameters shared by endpoints that can target a specific root or scan.
@@ -24,6 +25,12 @@ use crate::scanner::queue::{Job, Requested};
 pub struct ScanQuery {
     pub root_path: Option<String>,
     pub scan_id: Option<i64>,
+}
+
+/// Query parameters for endpoints about the present state of a root.
+#[derive(Debug, Deserialize)]
+pub struct RootQuery {
+    pub root_path: Option<String>,
 }
 
 /// Query parameters that also include a filesystem path.
@@ -164,6 +171,33 @@ pub async fn progress(
         .progress(&scan.root_path, Some(scan_id))
         .map_err(ApiError::from)?;
     Ok(Json(serde_json::json!(payload)))
+}
+
+/// Return what is happening to a root right now.
+pub async fn status(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<RootQuery>,
+) -> Result<Json<live::Status>, ApiError> {
+    Ok(Json(status_reader(&state, query)?.read()?))
+}
+
+/// Send the same status whenever it changes, as server-sent events.
+pub async fn events(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<RootQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    // Ask nginx not to hold events back. Other proxies need no hint or have their own settings.
+    let headers = [("x-accel-buffering", "no")];
+    Ok((headers, live::events(status_reader(&state, query)?)))
+}
+
+fn status_reader(state: &AppState, query: RootQuery) -> anyhow::Result<StatusReader> {
+    let root_path = state.resolve_root(query.root_path.as_deref())?;
+    Ok(StatusReader::new(
+        Arc::clone(&state.repository),
+        Arc::clone(&state.queue),
+        root_path,
+    ))
 }
 
 /// Return the merged overview for the chosen root.

@@ -2117,6 +2117,7 @@ dependencies = [
  "croner",
  "dua-core",
  "ed25519-dalek",
+ "futures-util",
  "globset",
  "http",
  "iana-time-zone",

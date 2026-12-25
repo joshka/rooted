@@ -21,15 +21,22 @@ export const TONE_COUNT = TONES.length;
 export const NEUTRAL_TONE = TONES.length - 1;
 
 /** Neighbouring tiles differ slightly so their edges can be seen. */
-export function tileColor(tone: number, index: number): string {
-  const { hue, saturation, lightness } = TONES[tone];
+export function tileColor(tone: number, index: number, isWaiting = false): string {
+  const { hue, saturation, lightness } = shade(tone, isWaiting);
   return hsl(hue + ((index % 3) - 1) * 5, saturation, lightness - (index % 4) * 2.5);
 }
 
 /** The darker background of a folder, seen in its name band and between its tiles. */
-export function folderColor(tone: number): string {
-  const { hue, saturation, lightness } = TONES[tone];
+export function folderColor(tone: number, isWaiting = false): string {
+  const { hue, saturation, lightness } = shade(tone, isWaiting);
   return hsl(hue, saturation * 0.75, lightness * 0.6);
+}
+
+/** Folders a scan has not reached yet are greyer. Paler ones would leave the text hard to read. */
+function shade(tone: number, isWaiting: boolean): Tone {
+  const { hue, saturation, lightness } = TONES[tone];
+  if (!isWaiting) return TONES[tone];
+  return { hue, saturation: saturation * 0.45, lightness: Math.min(lightness, 43) };
 }
 
 function hsl(hue: number, saturation: number, lightness: number): string {
