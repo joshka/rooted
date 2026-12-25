@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 - Show the free space of the disk, and when it will be full, under the treemap.
 - Keep a root's history when its path changes in the config file.
+- Show the size of any folder over time. Choosing a point opens the treemap as it was at that scan.
 - Add Prometheus metrics at `GET /metrics`, off unless `ROOTED_METRICS=true`. See
   `docs/metrics.md`.
 - Add `GET /api/disks`, with the used and free space of each root's disk and an estimate of when it

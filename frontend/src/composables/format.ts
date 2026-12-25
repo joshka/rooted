@@ -1,6 +1,6 @@
 import type { Disk } from './api';
 
-const UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+export const UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
 
 export function formatBytes(value: number): string {
   let scaled = value;
@@ -17,6 +17,10 @@ export function formatBytes(value: number): string {
 export function formatChange(value: number): string {
   if (value === 0) return 'no change';
   return `${value > 0 ? '+' : '−'}${formatBytes(Math.abs(value))}`;
+}
+
+export function formatTime(time: string): string {
+  return new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 export function formatDate(time: string): string {

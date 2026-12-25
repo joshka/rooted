@@ -8,9 +8,11 @@ import DescriptionLine from '../components/DescriptionLine.vue';
 import FolderPath from '../components/FolderPath.vue';
 import RootSelector from '../components/RootSelector.vue';
 import ScanButton from '../components/ScanButton.vue';
+import SizeHistory from '../components/SizeHistory.vue';
 import SignOutButton from '../components/SignOutButton.vue';
 import TreeMap from '../components/TreeMap.vue';
-import { type Disk, getDisks, listScans } from '../composables/api';
+import type { Disk, HistoryRange } from '../composables/api';
+import { getDisks, HISTORY_RANGES, listScans } from '../composables/api';
 import { announcement } from '../composables/statusText';
 import { useStatus } from '../composables/useStatus';
 import { useTree } from '../composables/useTree';
@@ -78,6 +80,7 @@ function open(target: Target) {
       path: target.path === root_path ? undefined : target.path,
       scan_id: scanId.value,
       compare_scan_id: inAddress('compare_scan_id'),
+      history: historyRange.value,
       from: target.from || undefined,
     },
   });
@@ -85,6 +88,19 @@ function open(target: Target) {
 
 function compareWith(id: number | null) {
   router.push({ query: { ...route.query, compare_scan_id: id ?? undefined } });
+}
+
+/** The range of the size chart, or undefined while it is closed. */
+const historyRange = computed(() => HISTORY_RANGES.find((range) => range === inAddress('history')));
+
+function showHistory(range: HistoryRange | undefined) {
+  router.push({ query: { ...route.query, history: range } });
+}
+
+function openScan(id: number) {
+  const isLatest = id === status.value?.completed_scan?.id;
+  const query = { ...route.query, from: undefined, compare_scan_id: undefined };
+  router.push({ query: { ...query, scan_id: isLatest ? undefined : id } });
 }
 
 function openRoot(rootPath: string) {
@@ -137,6 +153,13 @@ watchEffect(() => {
           @change="openRoot"
         />
         <RouterLink v-if="scanId" :to="{ query: { ...route.query, scan_id: undefined } }">Latest</RouterLink>
+        <button
+          v-if="tree?.scan"
+          :aria-pressed="!!historyRange"
+          @click="showHistory(historyRange ? undefined : '30d')"
+        >
+          Over time
+        </button>
         <RouterLink to="/scans">Scans</RouterLink>
         <ScanButton :status="status" @error="scanError = $event" />
         <SignOutButton />
@@ -162,6 +185,16 @@ watchEffect(() => {
         </template>
       </TreeMap>
       <DescriptionLine :tree="tree" :status="status" :from="from" :box="described" :is-old-scan="!!scanId" :disk="disk" />
+      <SizeHistory
+        v-if="historyRange && tree.scan"
+        :key="status?.completed_scan?.id"
+        :root-path="tree.root_path"
+        :path="tree.path"
+        :range="historyRange"
+        :shown-scan-id="tree.scan.id"
+        @range="showHistory"
+        @open="openScan"
+      />
       <ChangeList
         v-if="tree.compare_scan"
         :key="tree.scan?.id"
