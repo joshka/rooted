@@ -9,9 +9,9 @@ Set `ROOTED_WEBHOOK_URL`, or `ROOTED_WEBHOOK_URL_FILE`, and rooted posts a messa
 Set `ROOTED_PUBLIC_URL` to include a link to the folder. The webhook address often holds a secret,
 so it is only read from the environment or a file, and is never logged or shown.
 
-Each event is sent once. A full disk is reported again only after it has been at least 5 points below
-the limit. A message that cannot be delivered is tried four times over a few minutes, then logged and
-dropped. Turning alerts on does not report scans that ended before.
+Each event is sent once. A full disk is reported again only after it has been at least 5 points
+below the limit. A message that cannot be delivered is tried four times over a few minutes, then
+logged and dropped. Turning alerts on does not report scans that ended before.
 
 To check the settings, send a test message:
 

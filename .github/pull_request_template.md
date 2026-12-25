@@ -6,8 +6,7 @@
 
 ## Verification
 
-- [ ] `just backend-test`
-- [ ] `just frontend-test`
+- [ ] `mise run check`
 - [ ] screenshots attached when UI changed
 
 ## Risks

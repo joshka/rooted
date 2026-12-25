@@ -13,16 +13,13 @@ rooted uses a deliberately boring architecture:
 
 The backend is organized around a few concrete concepts:
 
-- [`backend/src/config.rs`](../backend/src/config.rs): environment-driven
-  runtime configuration
+- [`backend/src/config.rs`](../backend/src/config.rs): environment-driven runtime configuration
 - [`backend/src/db.rs`](../backend/src/db.rs): scan records and API responses, using the parts
   described under [Storage](#storage)
 - [`backend/src/scanner.rs`](../backend/src/scanner.rs): runs a scan and saves its results, using
   the parts described under [Scanner](#scanner)
-- [`backend/src/api.rs`](../backend/src/api.rs): Axum handlers and JSON
-  request parsing
-- [`backend/src/app.rs`](../backend/src/app.rs): router construction and
-  scheduler bootstrap
+- [`backend/src/api.rs`](../backend/src/api.rs): Axum handlers and JSON request parsing
+- [`backend/src/app.rs`](../backend/src/app.rs): router construction and scheduler bootstrap
 
 ## Scanner
 
@@ -61,7 +58,8 @@ The parts live in [`backend/src/db/`](../backend/src/db/):
 ### Data model
 
 - `scan`: when each scan ran and how it ended.
-- `item`: every path once, as a parent and a name. A root has parent 0 and its full path as its name.
+- `item`: every path once, as a parent and a name. A root has parent 0 and its full path as its
+  name.
 - `item_change`: what an item became in a scan: its kind, sizes, counts and modification time. A
   removed item gets a row saying so, and so does everything that was inside it.
 - `scan_issue`: paths that could not be read and why, at most 1,000 for a scan.
@@ -83,28 +81,28 @@ the small files figure drops by its old size.
 ### What could not be read
 
 A scan carries on when it cannot read something. Every folder stores how many files and folders at
-or below it are missing from its size, added up like the size itself, so any total can be marked
-as too low at any scan. If a folder's permissions hide everything in it, that is one problem and
-not one for each entry. Things deleted while the scan runs are counted by cause, but nothing is
-missing because of them, so they do not mark a folder.
+or below it are missing from its size, added up like the size itself, so any total can be marked as
+too low at any scan. If a folder's permissions hide everything in it, that is one problem and not
+one for each entry. Things deleted while the scan runs are counted by cause, but nothing is missing
+because of them, so they do not mark a folder.
 
 If the root itself cannot be read or entered, the scan fails and the last completed one stays.
 
 ### Saving
 
 A finished scan is saved in one transaction, by walking it folder by folder and comparing each with
-what is stored. If the process dies part way through, the database is as it was before. Only one scan
-of a root can run at a time, because each is saved as the difference from the last.
+what is stored. If the process dies part way through, the database is as it was before. Only one
+scan of a root can run at a time, because each is saved as the difference from the last.
 
-One connection writes. Every query uses its own connection and a read transaction, so queries see one
-consistent state and do not wait for a scan being saved.
+One connection writes. Every query uses its own connection and a read transaction, so queries see
+one consistent state and do not wait for a scan being saved.
 
 ### Retention
 
-After each scan, scans of that root older than 30 days are thinned out to the first of each week, and
-removed after a year. The latest is always kept. A removed scan's changes move to the next scan that
-is kept, unless that scan has its own row for the item, so the scans that remain show the same figures
-as before. Records of failed scans are removed after 30 days.
+After each scan, scans of that root older than 30 days are thinned out to the first of each week,
+and removed after a year. The latest is always kept. A removed scan's changes move to the next scan
+that is kept, unless that scan has its own row for the item, so the scans that remain show the same
+figures as before. Records of failed scans are removed after 30 days.
 
 ### Changing the schema
 
@@ -114,9 +112,9 @@ renamed and a new one is started.
 
 ## Partial Scan Visibility
 
-A running scan exists only in memory, where queries read it while it grows. Until it completes, a root
-is shown as a mix of that and the previous scan, one branch at a time. A branch is a direct child
-folder of the root:
+A running scan exists only in memory, where queries read it while it grows. Until it completes, a
+root is shown as a mix of that and the previous scan, one branch at a time. A branch is a direct
+child folder of the root:
 
 - a branch the scan has finished comes from the scan alone, so anything deleted from it is gone
 - a branch it has not finished comes from the previous scan, marked `stale`, or `scanning` if it is

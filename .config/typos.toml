@@ -1,0 +1,8 @@
+# Configuration for https://github.com/crate-ci/typos
+
+[files]
+extend-exclude = ["frontend/package-lock.json"]
+
+[default.extend-words]
+# A misspelled setting, in a test of unknown ones.
+speling = "speling"

@@ -2,8 +2,9 @@
 
 The rooted API is JSON-only and intentionally small.
 
-When [sign-in](sign-in.md) is on, every request below except `GET /health` needs a session cookie, and
-otherwise gets `401`. Requests other than `GET` that a browser sends from another site get `403`.
+When [sign-in](sign-in.md) is on, every request below except `GET /health` needs a session cookie,
+and otherwise gets `401`. Requests other than `GET` that a browser sends from another site get
+`403`.
 
 ## `GET /health`
 
@@ -43,8 +44,8 @@ or symlinks on the way, and the root must have been scanned before (`409` if not
 and can be cancelled like any scan. A path equal to the root is an ordinary scan.
 
 When it finishes, the current view shows the folder as it is now, and the folders above it change by
-as much as it did. A deleted folder is shown as removed. `/api/tree` lists the folders that are newer
-than its `scan` in `rescans`.
+as much as it did. A deleted folder is shown as removed. `/api/tree` lists the folders that are
+newer than its `scan` in `rescans`.
 
 A rescan is not a point in the history. It is left out of the scan list except while it runs, it
 cannot be compared, and earlier scans read as before. The next full scan replaces it.
@@ -54,13 +55,13 @@ next full scan.
 
 ## `POST /api/scans/:id/cancel`
 
-Asks a running scan to stop. Returns `202` with the scan, `404` if there is no such scan, or `409` if
-it is no longer running. Asking again while it is stopping is harmless.
+Asks a running scan to stop. Returns `202` with the scan, `404` if there is no such scan, or `409`
+if it is no longer running. Asking again while it is stopping is harmless.
 
 The scan's status becomes `cancelled` once it has stopped, usually within two seconds on a local
-disk. A system call that is stuck on a network mount has to return first, which may take much longer.
-What the scan found is thrown away, so the last completed scan stays on screen and comparisons never
-include a cancelled one. Scanning again starts from the beginning.
+disk. A system call that is stuck on a network mount has to return first, which may take much
+longer. What the scan found is thrown away, so the last completed scan stays on screen and
+comparisons never include a cancelled one. Scanning again starts from the beginning.
 
 Stopping the server with `SIGTERM` or Ctrl-C cancels running scans the same way. A scan cut off by a
 crash is marked `abandoned` at the next start.
@@ -103,8 +104,8 @@ Every file and folder has two sizes:
 - `size_bytes`: allocated disk space, which is what a full disk is made of
 - `apparent_size_bytes`: the length of the contents, as `ls -l` shows
 
-A file with several hard links is counted once, under the name that sorts first. Its other names have
-a size and `file_count` of 0.
+A file with several hard links is counted once, under the name that sorts first. Its other names
+have a size and `file_count` of 0.
 
 `entry_type` is `root`, `directory`, `file`, `symlink` or `other` (a socket, pipe or device).
 
@@ -147,11 +148,11 @@ Query parameters:
 Returns a folder with two levels of children in `node`:
 
 - `children` holds the largest, up to 40 and then 20 for each of those.
-- `other` covers the rest as one `count` and size, including files too small to be listed. It is null
-  if there is nothing else. `children` and `other` add up to the folder, unless `from` skipped some.
-  Skipped children are in neither.
-- `previous_size_bytes` is the size in the compared scan, or 0 for something that did not exist then.
-  It is null when not comparing. Deleted items count towards the previous size of `other`.
+- `other` covers the rest as one `count` and size, including files too small to be listed. It is
+  null if there is nothing else. `children` and `other` add up to the folder, unless `from` skipped
+  some. Skipped children are in neither.
+- `previous_size_bytes` is the size in the compared scan, or 0 for something that did not exist
+  then. It is null when not comparing. Deleted items count towards the previous size of `other`.
 
 `scan` is the completed scan being shown, and `running_scan` the one in progress, if any. Both are
 null for a root that has never been scanned, and `node` is then empty. An unknown path or scan is a
@@ -207,8 +208,8 @@ Query parameters:
 - `range` `30d` (the default), `90d` or `1y`
 
 Returns `points`, oldest first, each with a `scan_id`, `completed_at` and `size_bytes`. The size is
-the one shown when that scan is opened, and null if the path did not exist then. Only completed scans
-are points, so a missed scan is a longer time between two of them.
+the one shown when that scan is opened, and null if the path did not exist then. Only completed
+scans are points, so a missed scan is a longer time between two of them.
 
 There are at most 400 points. When there are more scans, the lowest, the highest and any gap are
 kept from each stretch of time. Scans older than 30 days are thinned out to one a week by default,
@@ -226,14 +227,15 @@ Query parameters:
 
 Returns what the latest scan suggests clearing: up to 200 `suggestions`, largest first, each with a
 `path`, `size_bytes`, `level`, `reason` and sometimes a `command` with a `command_note`. No two
-overlap, so `usually_safe_bytes` and `check_first_bytes` are real totals. `level` is `usually_safe` or
-`check_first`. rooted never deletes anything.
+overlap, so `usually_safe_bytes` and `check_first_bytes` are real totals. `level` is `usually_safe`
+or `check_first`. rooted never deletes anything.
 
 A folder is only suggested by name together with what shows its purpose, such as `target` beside
-`Cargo.toml`. Anything under 1 MiB is left out. A folder that would be usually safe is marked to check
-first if it holds databases, archives or media. Docker's `overlay2` is never suggested. Suggestions
-are worked out when a scan is saved, so there are none for scans from before this version. Rescanning
-a folder that was not suggested before does not suggest the folder itself until the next full scan.
+`Cargo.toml`. Anything under 1 MiB is left out. A folder that would be usually safe is marked to
+check first if it holds databases, archives or media. Docker's `overlay2` is never suggested.
+Suggestions are worked out when a scan is saved, so there are none for scans from before this
+version. Rescanning a folder that was not suggested before does not suggest the folder itself until
+the next full scan.
 
 Several rules are adapted from [disktree](https://github.com/tobi/disktree) (MIT).
 
@@ -248,21 +250,21 @@ Query parameters:
 - `min_size` optional smallest size in bytes
 - `extension` optional file name ending, such as `iso`
 
-Returns at most 100 `results`, largest first, and the `total` number of matches. Without `q`, or with
-`extension`, only files are listed. `scan` is the scan searched, or null before the first one.
+Returns at most 100 `results`, largest first, and the `total` number of matches. Without `q`, or
+with `extension`, only files are listed. `scan` is the scan searched, or null before the first one.
 
 Files smaller than `small_file_bytes` are not stored by name, so they are not found. Bytes in a name
 that are not valid UTF-8 are stored as `\u{FFFD}`.
 
-The names of each root's latest scan are kept in memory, roughly 70 MB for a million entries. They are
-read at startup and when a scan completes. An unknown path or scan is a 404.
+The names of each root's latest scan are kept in memory, roughly 70 MB for a million entries. They
+are read at startup and when a scan completes. An unknown path or scan is a 404.
 
 ## `GET /api/treemap`
 
 Same query parameters as `/api/path`.
 
-Returns the merged summary plus direct children sized for the treemap page. The frontend drills
-down by issuing another request for the chosen child path instead of fetching the entire tree.
+Returns the merged summary plus direct children sized for the treemap page. The frontend drills down
+by issuing another request for the chosen child path instead of fetching the entire tree.
 
 ## `GET /api/diff`
 
@@ -295,7 +297,7 @@ A filesystem that reports no size, or has not been measured in the last hour, is
 ## Freshness Semantics
 
 - `fresh`: from the scan being shown
-- `stale`: from the previous completed scan, because the scan being shown has not finished that branch
-  or did not complete
+- `stale`: from the previous completed scan, because the scan being shown has not finished that
+  branch or did not complete
 - `scanning`: being read right now, so the figures are old or still growing
 - `unknown`: nothing is known about the path

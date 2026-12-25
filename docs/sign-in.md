@@ -1,7 +1,8 @@
 # Sign-in
 
-Sign-in is off until you set a password or connect an OpenID Connect (OIDC) provider. If you do both,
-the sign-in page offers both. Everyone who signs in sees the same thing: there are no user accounts.
+Sign-in is off until you set a password or connect an OpenID Connect (OIDC) provider. If you do
+both, the sign-in page offers both. Everyone who signs in sees the same thing: there are no user
+accounts.
 
 Every page and API call then needs a session, except `GET /health` and the sign-in pages.
 
@@ -20,8 +21,8 @@ secrets:
     file: ./rooted_password.txt
 ```
 
-The file must be readable by the user that rooted runs as, which is 1000 by default. You can also put
-the password itself in `ROOTED_PASSWORD`.
+The file must be readable by the user that rooted runs as, which is 1000 by default. You can also
+put the password itself in `ROOTED_PASSWORD`.
 
 Choose a long one. Each wrong password makes the next answer slower, up to 16 seconds, and only four
 attempts are checked at a time. This applies to everyone together, so someone who keeps guessing can
@@ -42,9 +43,9 @@ redirect URL `<ROOTED_PUBLIC_URL>/auth/callback`. Then set:
 ```
 
 **If you set no limits, anyone the provider lets through can sign in.** With a public provider, that
-could be anyone at all. Use `ROOTED_OIDC_ALLOWED_EMAILS` or `ROOTED_OIDC_ALLOWED_GROUPS`, or restrict
-the client at the provider. If you set both, people have to match both. An email address only counts
-if the provider says that it is verified.
+could be anyone at all. Use `ROOTED_OIDC_ALLOWED_EMAILS` or `ROOTED_OIDC_ALLOWED_GROUPS`, or
+restrict the client at the provider. If you set both, people have to match both. An email address
+only counts if the provider says that it is verified.
 
 `ROOTED_OIDC_ISSUER` must be exactly what the provider calls itself, including any slash at the end.
 Open `<issuer>/.well-known/openid-configuration` and copy the value of `issuer`.
@@ -54,8 +55,8 @@ sessions.
 
 ### Authelia
 
-Tested with [Authelia](https://www.authelia.com) 4.39. Add a client to `identity_providers.oidc.clients`
-in its configuration:
+Tested with [Authelia](https://www.authelia.com) 4.39. Add a client to
+`identity_providers.oidc.clients` in its configuration:
 
 ```yaml
 - client_id: rooted
@@ -76,15 +77,15 @@ Set `ROOTED_OIDC_ISSUER` to Authelia's address, such as `https://auth.example.co
 
 Tested with [Keycloak](https://www.keycloak.org) 26.4. In your realm:
 
-1. Create an OpenID Connect client with the ID `rooted`. Turn on **Client authentication**, and leave
-   only **Standard flow** on.
+1. Create an OpenID Connect client with the ID `rooted`. Turn on **Client authentication**, and
+   leave only **Standard flow** on.
 1. Set **Valid redirect URIs** to `https://rooted.example.com/auth/callback`.
 1. Copy the secret from the **Credentials** tab.
 1. To limit by group, open the client's dedicated scope and add a **Group Membership** mapper. Name
    its claim `groups`, and turn off **Full group path**, or else write groups as `/family`.
 
-Set `ROOTED_OIDC_ISSUER` to the realm's address, such as `https://id.example.com/realms/home`. To limit
-by email, users need **Email verified** turned on.
+Set `ROOTED_OIDC_ISSUER` to the realm's address, such as `https://id.example.com/realms/home`. To
+limit by email, users need **Email verified** turned on.
 
 ### A Provider With a Private Certificate
 
@@ -100,25 +101,25 @@ point `SSL_CERT_FILE` at it:
 
 ## Settings
 
-| Setting | Purpose |
-| --- | --- |
-| `ROOTED_PASSWORD` | Shared password |
-| `ROOTED_PUBLIC_URL` | Address people use, without a path. Needed for OIDC |
-| `ROOTED_OIDC_ISSUER` | The provider's address |
-| `ROOTED_OIDC_CLIENT_ID`, `ROOTED_OIDC_CLIENT_SECRET` | Client details from the provider |
-| `ROOTED_OIDC_ALLOWED_EMAILS` | Email addresses that may sign in, separated by commas |
-| `ROOTED_OIDC_ALLOWED_GROUPS` | Groups that may sign in, separated by commas |
+| Setting                                              | Purpose                                               |
+| ---------------------------------------------------- | ----------------------------------------------------- |
+| `ROOTED_PASSWORD`                                    | Shared password                                       |
+| `ROOTED_PUBLIC_URL`                                  | Address people use, without a path. Needed for OIDC   |
+| `ROOTED_OIDC_ISSUER`                                 | The provider's address                                |
+| `ROOTED_OIDC_CLIENT_ID`, `ROOTED_OIDC_CLIENT_SECRET` | Client details from the provider                      |
+| `ROOTED_OIDC_ALLOWED_EMAILS`                         | Email addresses that may sign in, separated by commas |
+| `ROOTED_OIDC_ALLOWED_GROUPS`                         | Groups that may sign in, separated by commas          |
 
 `ROOTED_PASSWORD` and `ROOTED_OIDC_CLIENT_SECRET` can be read from a file instead, by adding `_FILE`
 to the name. An empty or incomplete setting stops rooted from starting, rather than leaving it open.
 
 ## Sessions
 
-A session lasts 30 days with the password and one day with OIDC, where signing in again usually takes
-no typing. Someone removed at the provider can therefore stay signed in for up to a day.
+A session lasts 30 days with the password and one day with OIDC, where signing in again usually
+takes no typing. Someone removed at the provider can therefore stay signed in for up to a day.
 
-- Changing the password signs out everyone who used it. Changing the issuer, client ID or allowed lists
-  signs out everyone who used OIDC.
+- Changing the password signs out everyone who used it. Changing the issuer, client ID or allowed
+  lists signs out everyone who used OIDC.
 - To sign everyone out, delete `session.key`, which is beside the database in `/data`, and restart.
 - **Sign out** ends the session in that browser. It does not sign you out of the provider. Sessions
   are not recorded on the server, so a copied cookie keeps working until it expires.

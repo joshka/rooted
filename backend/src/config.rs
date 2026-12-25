@@ -1,7 +1,7 @@
 //! Runtime configuration.
 //!
 //! Simple installs use `ROOTED_*` environment variables. Installs that need names or per-root rules
-//! point `ROOTED_CONFIG` at a TOML file instead, read by [`file`]. Either way the result is a list
+//! point `ROOTED_CONFIG` at a TOML file instead, read by [mod@file]. Either way the result is a list
 //! of [`Root`]s.
 
 mod file;

@@ -1,0 +1,96 @@
+# Tools and tasks: https://mise.jdx.dev/
+# `mise install` gets the tools, `mise tasks` lists the tasks, and `mise run check` runs what CI
+# runs, apart from the container image and the actions lockfile.
+
+[tools]
+rust = { version = "1.100.0", components = "clippy,rustfmt" }
+node = "26"
+"aqua:EmbarkStudios/cargo-deny" = "0.22.3"
+"aqua:crate-ci/typos" = "1.53.0"
+"aqua:rvben/rumdl" = "0.4.2"
+"github:bnjbvr/cargo-machete" = "0.10.1"
+"github:jdx/arbitre" = "3.1.0"
+"github:nextest-rs/nextest" = { version = "cargo-nextest-0.9.152", bin = "cargo-nextest" }
+
+# Everyday tasks
+
+[tasks.check]
+description = "Run every check that needs no container"
+depends = ["lint", "test", "frontend:*"]
+
+[tasks.fmt]
+description = "Format Rust and Markdown"
+run = ["cargo fmt --all", "rumdl fmt ."]
+
+[tasks."dev:backend"]
+description = "Run the backend on port 3000"
+run = "cargo run --package rooted"
+
+[tasks."dev:frontend"]
+description = "Run the frontend with hot reload on port 5173"
+depends = ["install"]
+dir = "frontend"
+run = "npm run dev"
+
+[tasks.install]
+description = "Install the frontend's dependencies"
+dir = "frontend"
+run = "npm ci"
+
+[tasks.smoke]
+description = "Build the container image and scan a folder with it"
+run = ["docker build --tag rooted:smoke .", "scripts/smoke-image.sh rooted:smoke"]
+
+# Checks
+
+[tasks.test]
+description = "Test the backend"
+run = "cargo nextest run --workspace --locked"
+
+[tasks.lint]
+description = "Run every lint"
+depends = ["lint:*"]
+
+[tasks."lint:fmt"]
+run = "cargo fmt --all --check"
+
+[tasks."lint:clippy"]
+run = "cargo clippy --workspace --all-targets --locked -- -D warnings"
+
+[tasks."lint:doc"]
+env = { RUSTDOCFLAGS = "-D warnings" }
+run = "cargo doc --workspace --no-deps --document-private-items --locked"
+
+[tasks."lint:deny"]
+description = "Check dependencies for advisories, licenses and sources"
+run = "cargo deny --config .config/deny.toml check --hide-inclusion-graph"
+
+[tasks."lint:unused"]
+description = "Find unused dependencies"
+run = "cargo machete"
+
+[tasks."lint:typos"]
+run = "typos --config .config/typos.toml"
+
+[tasks."lint:markdown"]
+run = "rumdl check ."
+
+[tasks."lint:actions"]
+description = "Check the GitHub Actions workflows"
+run = "arbitre"
+
+[tasks."frontend:test"]
+depends = ["install"]
+dir = "frontend"
+run = "npm test"
+
+[tasks."frontend:e2e"]
+description = "Build the frontend and test it in a browser"
+depends = ["install"]
+dir = "frontend"
+run = ["npx playwright install chromium", "npm run test:e2e"]
+
+[tasks."frontend:audit"]
+description = "Check the frontend's dependencies for advisories"
+dir = "frontend"
+run = "npm audit --audit-level high"

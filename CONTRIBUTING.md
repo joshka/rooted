@@ -4,11 +4,11 @@ Thanks for contributing to rooted.
 
 ## Development Workflow
 
-1. Install Rust 1.92+, Node 24+, and npm 11+.
-1. Copy `.env.example` to `.env` if you want explicit local configuration.
-1. Run `npm install` in [`frontend`](frontend).
-1. Run `cargo test --workspace`.
-1. Run `npm test` in [`frontend`](frontend).
+1. Install [mise](https://mise.jdx.dev), then run `mise trust && mise install` to get Rust, Node and
+   the other tools.
+1. Run `mise run check` before opening a PR. `mise tasks` lists smaller tasks.
+
+[Development](docs/development.md) has more, such as how to run the app.
 
 ## Repository Conventions
 
@@ -20,7 +20,7 @@ jj desc --no-pager --message $'Describe the change\n\nExplain the intent and con
 ```
 
 - Keep Markdown wrapped at 100 columns.
-- Run `cargo fmt --all` before opening a PR.
+- Run `mise run fmt` before opening a PR.
 - Keep docs and behavior changes in the same diff.
 
 ## Pull Requests
@@ -35,4 +35,4 @@ Read the following before making structural changes:
 
 - [Architecture](docs/architecture.md)
 - [Development](docs/development.md)
-- [Engineering Guidelines](docs/engineering-guidelines.md)
+- [Engineering Guidelines](AGENTS.md#engineering-guidelines)

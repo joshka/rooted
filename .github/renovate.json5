@@ -1,0 +1,45 @@
+{
+  // Renovate updates dependencies. Its dashboard is an issue in this repository.
+  // App settings, such as which repositories it can see: https://github.com/settings/installations
+  // Logs of its runs: https://developer.mend.io/github/joshka/rooted
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: ['config:best-practices'],
+  // actions.lock pins the commits instead. See docs/github-actions.md.
+  ignorePresets: ['helpers:pinGitHubActionDigests'],
+  constraints: { ghActionsLock: 'v0.5.1' },
+  semanticCommits: 'enabled',
+  // Gives bad releases time to be caught. Security updates do not wait.
+  minimumReleaseAge: '7 days',
+  internalChecksFilter: 'strict',
+  rebaseWhen: 'conflicted',
+  major: { dependencyDashboardApproval: true },
+  packageRules: [
+    {
+      description: 'Merge non-major updates once the `required` check passes. Actions wait for a person',
+      matchManagers: ['cargo', 'npm', 'mise', 'dockerfile', 'docker-compose'],
+      matchUpdateTypes: ['minor', 'patch', 'pin', 'digest', 'lockFileMaintenance'],
+      automerge: true,
+    },
+    {
+      description: 'One PR per ecosystem for non-major updates',
+      matchUpdateTypes: ['minor', 'patch'],
+      groupName: '{{manager}} non-major',
+      groupSlug: '{{manager}}-non-major',
+    },
+    {
+      description: 'vue-tsc loads typescript/lib/tsc, which TypeScript 7 does not export',
+      matchPackageNames: ['typescript'],
+      allowedVersions: '<7',
+    },
+    {
+      description: 'Cargo.toml pins dua-core exactly, so a person checks that the scanner still counts correctly',
+      matchPackageNames: ['dua-core'],
+      automerge: false,
+    },
+    {
+      description: 'This is the image that this repository publishes',
+      matchPackageNames: ['ghcr.io/joshka/rooted'],
+      enabled: false,
+    },
+  ],
+}
