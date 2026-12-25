@@ -401,6 +401,102 @@ button {
   border-color: currentColor;
 }
 
+/* Panels over the treemap */
+
+.panel {
+  width: min(720px, calc(100vw - 24px));
+  max-height: calc(100dvh - 48px);
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--page);
+  color: var(--text);
+}
+
+.panel::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.panel h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.panel-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.panel input,
+.panel select,
+.panel-header button,
+.panel-action {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  color: inherit;
+  font: inherit;
+}
+
+.panel input[type='search'] {
+  flex: 1;
+  min-width: 160px;
+}
+
+.panel input.short {
+  width: 110px;
+}
+
+.panel-note {
+  margin: 8px 0;
+  color: var(--quiet);
+}
+
+.panel-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panel-list li {
+  border-bottom: 1px solid var(--line);
+}
+
+.panel-list li > button,
+.panel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 6px 4px;
+  text-align: left;
+}
+
+.panel-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.panel-name b {
+  font-weight: 500;
+}
+
+.panel-name small {
+  color: var(--quiet);
+}
+
 /* Scan history */
 
 .table-scroll {

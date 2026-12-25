@@ -29,6 +29,7 @@ mod roots;
 pub mod running;
 mod save;
 mod schema;
+pub mod search;
 mod tree;
 pub mod view;
 
@@ -79,6 +80,8 @@ pub struct Repository {
     /// a read-only one cannot.
     readers: Mutex<Vec<Connection>>,
     writer: Mutex<Connection>,
+    /// The latest scan of each root, as searches see it.
+    search_indexes: Mutex<HashMap<String, Arc<search::Index>>>,
     running: Mutex<HashMap<i64, Arc<RunningScan>>>,
 }
 
@@ -111,6 +114,7 @@ impl Repository {
             path: path.to_path_buf(),
             rules,
             readers: Mutex::default(),
+            search_indexes: Mutex::default(),
             running: Mutex::default(),
         })
     }
@@ -242,6 +246,9 @@ impl Repository {
                 "unable to remove old scans of {}: {error:#}",
                 scan.root_path
             );
+        }
+        if let Err(error) = self.prepare_search(&scan.root_path) {
+            error!("unable to prepare search for {}: {error:#}", scan.root_path);
         }
         Ok(())
     }

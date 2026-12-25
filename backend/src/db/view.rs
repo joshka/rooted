@@ -69,6 +69,16 @@ pub struct Contents {
     pub small_files: SmallFiles,
 }
 
+impl ViewNode {
+    /// The stored item, for a node read from a saved scan.
+    pub(super) fn item_id(&self) -> Option<ItemId> {
+        match self.place {
+            Place::Saved(id) => Some(id),
+            Place::Found(_) | Place::Merged => None,
+        }
+    }
+}
+
 impl View<'_> {
     /// The root, or `None` before its first scan has found anything.
     pub fn root(&self) -> rusqlite::Result<Option<ViewNode>> {

@@ -87,6 +87,12 @@ Set `ROOTED_BENCH_CROSS=1` as well to enter other filesystems in `benchmark`. To
 cargo test --release -- --ignored --nocapture benchmark_tree
 ```
 
+`benchmark_search` times searches of a made-up scan of a million entries:
+
+```bash
+cargo test --release -- --ignored --nocapture benchmark_search
+```
+
 ## Incremental Implementation Notes
 
 The MVP was built in these phases:

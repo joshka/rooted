@@ -191,6 +191,26 @@ so older parts of the range have less detail, and a spike between two weekly sca
 It is a 404 if no kept scan has the path, which includes files that were always too small to be
 listed.
 
+## `GET /api/search`
+
+Query parameters:
+
+- `root_path` optional configured root
+- `path` optional folder to search below, defaulting to the root
+- `scan_id` optional completed scan, defaulting to the latest
+- `q` optional part of a name, ignoring case. `%`, `_` and quotes are ordinary characters
+- `min_size` optional smallest size in bytes
+- `extension` optional file name ending, such as `iso`
+
+Returns at most 100 `results`, largest first, and the `total` number of matches. Without `q`, or with
+`extension`, only files are listed. `scan` is the scan searched, or null before the first one.
+
+Files smaller than `small_file_bytes` are not stored by name, so they are not found. Bytes in a name
+that are not valid UTF-8 are stored as `\u{FFFD}`.
+
+The names of each root's latest scan are kept in memory, roughly 70 MB for a million entries. They are
+read at startup and when a scan completes. An unknown path or scan is a 404.
+
 ## `GET /api/treemap`
 
 Same query parameters as `/api/path`.

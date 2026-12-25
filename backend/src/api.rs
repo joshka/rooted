@@ -15,8 +15,9 @@ use serde::{Deserialize, Serialize};
 use crate::app::AppState;
 use crate::capacity;
 use crate::config::Root;
+use crate::db::search::Search;
 use crate::domain::RunScanRequest;
-use crate::domain::{ChangesResponse, HistoryResponse, Scan, TreeResponse};
+use crate::domain::{ChangesResponse, HistoryResponse, Scan, SearchResponse, TreeResponse};
 use crate::live::{self, StatusReader};
 use crate::scanner::partial;
 use crate::scanner::queue::{Job, Requested};
@@ -80,6 +81,17 @@ impl HistoryRange {
             Self::Year => 365,
         }
     }
+}
+
+/// Query parameters for a search below a path.
+#[derive(Debug, Deserialize)]
+pub struct SearchQuery {
+    pub root_path: Option<String>,
+    pub scan_id: Option<i64>,
+    pub path: Option<String>,
+    pub q: Option<String>,
+    pub min_size: Option<u64>,
+    pub extension: Option<String>,
 }
 
 /// Query parameters for diff requests.
@@ -358,6 +370,33 @@ pub async fn history(
         .map_err(ApiError::from)?
         .map(Json)
         .ok_or_else(|| ApiError::not_found(format!("no scan has {path}")))
+}
+
+/// Search names below a folder, or list its largest files.
+pub async fn search(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<SearchQuery>,
+) -> Result<Json<SearchResponse>, ApiError> {
+    let root_path = state
+        .resolve_root(query.root_path.as_deref())
+        .map_err(ApiError::from)?;
+    let path = query.path.unwrap_or_else(|| root_path.clone());
+    let search = Search {
+        text: query.q.unwrap_or_default(),
+        min_size_bytes: query.min_size.unwrap_or(0),
+        extension: query.extension.unwrap_or_default(),
+    };
+    // Reading a large scan takes long enough to keep off the async threads.
+    let repository = Arc::clone(&state.repository);
+    let folder = path.clone();
+    let response = tokio::task::spawn_blocking(move || {
+        repository.search(&root_path, &folder, query.scan_id, &search)
+    })
+    .await
+    .map_err(anyhow::Error::from)??;
+    response
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found(format!("{path} was not found in that scan")))
 }
 
 /// Return a merged treemap view.
