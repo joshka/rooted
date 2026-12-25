@@ -1,5 +1,6 @@
 /target
 /backend/target
+/dev-data
 /backend/dev-data
 /frontend/dist
 /frontend/node_modules
