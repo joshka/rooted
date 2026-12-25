@@ -120,6 +120,7 @@ async fn scans_wait_their_turn() {
         fs::create_dir_all(&root).unwrap();
         Job {
             root,
+            folder: None,
             rules: parse_scan_rules(None, None).unwrap(),
             label: None,
         }

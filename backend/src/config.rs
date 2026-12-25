@@ -139,7 +139,7 @@ impl Config {
             bind_addr,
             static_dir,
             time_zone,
-            storage_rules: storage_rules(&set)?,
+            storage_rules: storage_rules(set)?,
         })
     }
 

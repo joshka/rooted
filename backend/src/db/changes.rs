@@ -42,7 +42,9 @@ impl Repository {
             };
             let compare_scan = match compare_scan_id {
                 Some(id) => get_scan(view.connection, id)?.filter(|scan| {
-                    scan.root_path == root_path && scan.status == ScanStatus::Completed
+                    scan.root_path == root_path
+                        && scan.status == ScanStatus::Completed
+                        && scan.partial_path.is_none()
                 }),
                 None => effective_scan.previous_scan,
             };

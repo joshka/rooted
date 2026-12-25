@@ -76,6 +76,8 @@ pub struct Scan {
     pub label: Option<String>,
     /// The completed scan before this one that is still kept.
     pub previous_scan_id: Option<i64>,
+    /// The folder read, when this is a rescan of part of the root.
+    pub partial_path: Option<String>,
     pub error_message: Option<String>,
 }
 
@@ -214,6 +216,8 @@ pub struct TreemapResponse {
 pub struct TreeResponse {
     pub root_path: String,
     pub path: String,
+    /// Folders that are newer than `scan`, when this shows the present.
+    pub rescans: Vec<Rescan>,
     /// The completed scan being shown, or `None` before the first one.
     pub scan: Option<Scan>,
     /// The scan in progress, whose finished folders are shown in place of the completed scan's.
@@ -310,9 +314,18 @@ pub struct DiffResponse {
     pub children: Vec<DiffItem>,
 }
 
+/// A folder that has been read again since the last full scan.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Rescan {
+    pub path: String,
+    pub completed_at: DateTime<Utc>,
+}
+
 /// Payload accepted by `POST /api/scans/run`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct RunScanRequest {
     pub root_path: Option<String>,
+    /// A folder inside the root to rescan, in place of the whole root.
+    pub path: Option<String>,
     pub label: Option<String>,
 }

@@ -21,6 +21,7 @@ pub mod disk_samples;
 mod figures;
 pub mod history;
 mod items;
+mod partial;
 pub mod retention;
 pub mod running;
 mod save;
@@ -80,9 +81,10 @@ pub struct Repository {
 
 /// Columns read by [`read_scan`].
 const SCAN_COLUMNS: &str =
-    "id, root_path, started_at, completed_at, status, label, error_message, (
+    "id, root_path, started_at, completed_at, status, label, error_message, partial_path, (
         SELECT max(id) FROM scan AS previous
         WHERE previous.root_path = scan.root_path AND previous.status = 'completed'
+            AND previous.partial_path IS NULL
             AND previous.id < scan.id
     ) AS previous_scan_id";
 
@@ -127,15 +129,26 @@ impl Repository {
     /// Record a new scan. Fails if the root is already being scanned.
     ///
     /// This waits while another scan is being saved, so call it where blocking is allowed.
+    #[cfg(test)]
     pub fn start_scan(&self, root_path: &str, label: Option<String>) -> anyhow::Result<Scan> {
+        self.start_partial_scan(root_path, None, label)
+    }
+
+    /// [`Self::start_scan`] for a rescan of one folder, or a full scan if `partial_path` is `None`.
+    pub fn start_partial_scan(
+        &self,
+        root_path: &str,
+        partial_path: Option<&str>,
+        label: Option<String>,
+    ) -> anyhow::Result<Scan> {
         let started_at = Utc::now();
         let id = {
             let writer = self.writer()?;
             writer
                 .execute(
-                    "INSERT INTO scan (root_path, started_at, status, label)
-                     VALUES (?1, ?2, 'running', ?3)",
-                    params![root_path, started_at.to_rfc3339(), label],
+                    "INSERT INTO scan (root_path, started_at, status, label, partial_path)
+                     VALUES (?1, ?2, 'running', ?3, ?4)",
+                    params![root_path, started_at.to_rfc3339(), label, partial_path],
                 )
                 .context("insert scan")?;
             writer.last_insert_rowid()
@@ -193,19 +206,28 @@ impl Repository {
             .with_context(|| format!("scan {scan_id} was not found"))?;
         {
             let found = running.read()?;
-            ensure!(!found.tree.nodes().is_empty(), "the scan found nothing");
+            ensure!(
+                scan.partial_path.is_some() || !found.tree.nodes().is_empty(),
+                "the scan found nothing"
+            );
             let mut writer = self.writer()?;
             let transaction = writer
                 .transaction_with_behavior(TransactionBehavior::Immediate)
                 .context("begin saving the scan")?;
-            save::save_tree(
-                &transaction,
-                scan_id,
-                &scan.root_path,
-                &found.tree,
-                self.rules.small_file_bytes,
-                || cancel.check(),
-            )?;
+            let small = self.rules.small_file_bytes;
+            let (root, check) = (&scan.root_path, || cancel.check());
+            match &scan.partial_path {
+                Some(path) => partial::save_subtree(
+                    &transaction,
+                    scan_id,
+                    root,
+                    Path::new(path),
+                    &found.tree,
+                    small,
+                    check,
+                )?,
+                None => save::save_tree(&transaction, scan_id, root, &found.tree, small, check)?,
+            }
             finish(&transaction, scan_id, ScanStatus::Completed, None)?;
             cancel.finish(|| transaction.commit().context("save the scan"))?;
         }
@@ -246,7 +268,21 @@ impl Repository {
             .filter(|scan| scan.status == ScanStatus::Completed)
             .filter_map(|scan| Some((scan.id, scan.completed_at?)))
             .collect();
-        let expired = retention.expired(&completed, now);
+        let mut expired = retention.expired(&completed, now);
+        // A full scan makes the rescans before it part of history, so they are folded into it.
+        if let Some((latest, _)) = completed.last() {
+            let folded = self.read(|connection| {
+                let ids = connection
+                    .prepare(
+                        "SELECT id FROM scan WHERE root_path = ?1 AND id < ?2
+                             AND status = 'completed' AND partial_path IS NOT NULL",
+                    )?
+                    .query_map(params![root_path, latest], |row| row.get(0))?
+                    .collect::<Result<Vec<i64>, _>>()?;
+                Ok(ids)
+            })?;
+            expired.extend(folded);
+        }
         let mut writer = self.writer()?;
         let transaction = writer.transaction()?;
         retention::remove_scans(&transaction, root_path, &expired)?;
@@ -260,13 +296,16 @@ impl Repository {
         self.read(|connection| get_scan(connection, scan_id))
     }
 
-    /// Return scans of one root, or of all roots, newest first.
+    /// Return scans of one root, or of all roots, newest first. Rescans of a folder are listed
+    /// only while they run.
     pub fn list_scans(&self, root_path: Option<&str>) -> anyhow::Result<Vec<Scan>> {
         self.read(|connection| {
             let scans = connection
                 .prepare_cached(&format!(
                     "SELECT {SCAN_COLUMNS} FROM scan
-                     WHERE ?1 IS NULL OR root_path = ?1 ORDER BY id DESC"
+                     WHERE (?1 IS NULL OR root_path = ?1)
+                         AND (partial_path IS NULL OR status = 'running')
+                     ORDER BY id DESC"
                 ))?
                 .query_map([root_path], read_scan)?
                 .collect::<Result<_, _>>()?;
@@ -378,6 +417,10 @@ impl Repository {
         let root_of = |scan_id| {
             let scan = self.get_scan(scan_id)?;
             let scan = scan.with_context(|| format!("scan {scan_id} was not found"))?;
+            ensure!(
+                scan.partial_path.is_none(),
+                "scan {scan_id} is a rescan of one folder, which cannot be compared"
+            );
             anyhow::Ok(scan.root_path)
         };
         let root_path = root_of(from_scan_id)?;
@@ -457,8 +500,8 @@ impl Repository {
                 None => None,
             };
             let is_running = |scan: &&Scan| scan.status == ScanStatus::Running;
-            let running = current_scan.as_ref().filter(is_running);
-            let running = running.and_then(|scan| running_scans.get(&scan.id));
+            let in_progress = current_scan.as_ref().filter(is_running);
+            let running = in_progress.and_then(|scan| running_scans.get(&scan.id));
             let progress = match running {
                 Some(running) => Some(running.progress()?.clone()),
                 None => None,
@@ -466,12 +509,20 @@ impl Repository {
             let completed = current_scan
                 .as_ref()
                 .filter(|scan| scan.status == ScanStatus::Completed);
+            let is_rescan = in_progress.is_some_and(|scan| scan.partial_path.is_some());
+            // The present includes rescans made since the last full scan. A past scan does not.
+            let saved_scan = match (requested_scan_id, completed) {
+                (Some(_), Some(scan)) => Some(scan.id),
+                (Some(_), None) if in_progress.is_none() => previous_scan_id,
+                _ => latest_completed_id(connection, root_path)?,
+            };
             let view = View {
                 connection,
                 root_path,
-                saved_scan: completed.map(|scan| scan.id).or(previous_scan_id),
+                saved_scan,
                 saved_is_current: completed.is_some(),
-                running: match (running, &progress) {
+                // A rescan of one folder changes nothing until it is saved.
+                running: match (running.filter(|_| !is_rescan), &progress) {
                     (Some(running), Some(progress)) => Some(Running {
                         scan_id: progress.scan_id,
                         found: running.read()?,
@@ -577,12 +628,21 @@ fn latest_scan(
 ) -> anyhow::Result<Option<Scan>> {
     connection
         .prepare_cached(&format!(
-            "SELECT {SCAN_COLUMNS} FROM scan WHERE root_path = ?1 AND status = ?2
+            "SELECT {SCAN_COLUMNS} FROM scan
+             WHERE root_path = ?1 AND status = ?2 AND partial_path IS NULL
              ORDER BY id DESC LIMIT 1"
         ))?
         .query_row([root_path, status.as_str()], read_scan)
         .optional()
         .context("find scan by status")
+}
+
+/// The newest completed scan of any kind, which is what the present is read from.
+fn latest_completed_id(connection: &Connection, root_path: &str) -> anyhow::Result<Option<i64>> {
+    let id = connection
+        .prepare_cached("SELECT max(id) FROM scan WHERE root_path = ?1 AND status = 'completed'")?
+        .query_row([root_path], |row| row.get(0))?;
+    Ok(id)
 }
 
 fn read_scan(row: &Row<'_>) -> rusqlite::Result<Scan> {
@@ -594,6 +654,7 @@ fn read_scan(row: &Row<'_>) -> rusqlite::Result<Scan> {
         status: ScanStatus::from_db(&row.get::<_, String>("status")?),
         label: row.get("label")?,
         previous_scan_id: row.get("previous_scan_id")?,
+        partial_path: row.get("partial_path")?,
         error_message: row.get("error_message")?,
     })
 }

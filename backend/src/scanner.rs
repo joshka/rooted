@@ -11,6 +11,7 @@
 pub mod cancel;
 pub mod exclusions;
 pub mod mounts;
+pub mod partial;
 pub mod queue;
 pub mod speed;
 pub mod tree;
@@ -48,9 +49,10 @@ pub struct ScanRules {
     pub speed: Speed,
 }
 
-/// Run one scan to completion on a blocking thread.
+/// Run one full scan to completion on a blocking thread.
 ///
 /// A scan that is asked to stop is recorded as cancelled and its results are thrown away.
+#[cfg(test)]
 pub fn run_scan(
     repository: Arc<Repository>,
     scan_id: i64,
@@ -58,7 +60,29 @@ pub fn run_scan(
     rules: ScanRules,
     cancel: CancelFlag,
 ) -> anyhow::Result<()> {
-    let scan = || scan_and_save(&repository, scan_id, &root_path, rules.clone(), &cancel);
+    run(repository, scan_id, root_path, None, rules, cancel)
+}
+
+/// [`run_scan`] for one folder inside the root, or for all of it if `folder` is `None`.
+pub fn run(
+    repository: Arc<Repository>,
+    scan_id: i64,
+    root_path: PathBuf,
+    folder: Option<PathBuf>,
+    rules: ScanRules,
+    cancel: CancelFlag,
+) -> anyhow::Result<()> {
+    let scan = || {
+        let folder = folder.as_deref();
+        scan_and_save(
+            &repository,
+            scan_id,
+            &root_path,
+            folder,
+            rules.clone(),
+            &cancel,
+        )
+    };
     let result = match rules.speed {
         Speed::Normal => scan(),
         // A priority cannot be raised again, so a gentle scan gets a thread of its own.
@@ -88,24 +112,38 @@ fn scan_and_save(
     repository: &Repository,
     scan_id: i64,
     root: &Path,
+    folder: Option<&Path>,
     rules: ScanRules,
     cancel: &CancelFlag,
 ) -> anyhow::Result<()> {
     cancel.check()?;
     let started = Instant::now();
     let running = repository.running_scan(scan_id)?;
-    let events = walk(
-        root,
-        WalkRules {
-            mounts: SkippedMounts::choose(&read_mounts()?, root, rules.cross_filesystems),
-            exclusions: rules.exclusions,
-            speed: rules.speed,
-        },
-    )?
-    .cancel_with(cancel.clone());
-    let mut progress = Progress::new(repository, &running, scan_id, root);
+    let mounts = SkippedMounts::choose(&read_mounts()?, root, rules.cross_filesystems);
+    let mut walk_rules = WalkRules {
+        mounts,
+        exclusions: rules.exclusions,
+        speed: rules.speed,
+    };
+    // A rescan reads one folder, or nothing if that folder has gone.
+    let target = match folder {
+        Some(folder) => {
+            let found = partial::locate(repository, root, folder, &walk_rules)?;
+            repository.set_partial_path(scan_id, &lossy(&found.path))?;
+            let below = found.path.strip_prefix(root)?;
+            walk_rules.exclusions = walk_rules.exclusions.within(below);
+            found.exists.then_some(found.path)
+        }
+        None => Some(root.to_path_buf()),
+    };
+    let start = target.as_deref().unwrap_or(root);
+    let events = match &target {
+        Some(target) => Some(walk(target, walk_rules)?.cancel_with(cancel.clone())),
+        None => None,
+    };
+    let mut progress = Progress::new(repository, &running, scan_id, start);
 
-    for event in events {
+    for event in events.into_iter().flatten() {
         match event? {
             WalkEvent::Found(entry) => {
                 let kind = entry.kind;
@@ -187,6 +225,10 @@ impl<'a> Progress<'a> {
         self.issues.clear();
         let (current_path, bytes_observed) = {
             let found = self.running.read()?;
+            // Nothing is read for a rescan of a folder that has gone.
+            if found.tree.nodes().is_empty() {
+                return Ok(());
+            }
             (
                 path_of(&found.tree, self.root, self.current_directory),
                 found.tree.nodes()[0].counted.allocated_bytes,

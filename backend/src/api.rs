@@ -18,6 +18,7 @@ use crate::config::Root;
 use crate::domain::RunScanRequest;
 use crate::domain::{ChangesResponse, HistoryResponse, Scan, TreeResponse};
 use crate::live::{self, StatusReader};
+use crate::scanner::partial;
 use crate::scanner::queue::{Job, Requested};
 
 /// Query parameters shared by endpoints that can target a specific root or scan.
@@ -152,8 +153,13 @@ pub async fn run_scan(
         .config
         .root(std::path::Path::new(&root_path))
         .ok_or_else(|| ApiError::not_found(format!("{root_path} is not a configured root")))?;
+    let folder = match request.path.as_deref() {
+        Some(path) => folder_to_rescan(&state, &root.path, std::path::Path::new(path))?,
+        None => None,
+    };
     let job = Job {
         root: root.path.clone(),
+        folder,
         rules: root.rules_at(root.manual_speed),
         label: request.label,
     };
@@ -161,9 +167,31 @@ pub async fn run_scan(
         Requested::Started(scan) => Ok(Json(serde_json::json!({ "scan": scan, "queued": false }))),
         Requested::Queued => Ok(Json(serde_json::json!({ "scan": null, "queued": true }))),
         Requested::Duplicate => Err(ApiError::conflict(format!(
-            "{root_path} is already being scanned or waiting to be"
+            "that scan of {root_path} is already running or waiting"
         ))),
     }
+}
+
+/// Check a path given for a rescan. `None` means it is the root, which gets a full scan.
+fn folder_to_rescan(
+    state: &AppState,
+    root: &std::path::Path,
+    path: &std::path::Path,
+) -> Result<Option<std::path::PathBuf>, ApiError> {
+    partial::check_path(root, path).map_err(ApiError::from)?;
+    if path == root {
+        return Ok(None);
+    }
+    let scanned = state
+        .repository
+        .latest_completed_scan(&root.to_string_lossy())
+        .map_err(ApiError::from)?;
+    if scanned.is_none() {
+        return Err(ApiError::conflict(
+            "the whole root has to be scanned before one folder can be rescanned",
+        ));
+    }
+    Ok(Some(path.to_path_buf()))
 }
 
 /// Ask a running scan to stop.

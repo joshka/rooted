@@ -25,58 +25,73 @@ pub fn save_tree(
     small_file_bytes: u64,
     check: impl Fn() -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
-    // Every item has at least one change, so this finds the highest item too.
-    let last_id: Option<ItemId> =
-        transaction.query_row("SELECT max(item_id) FROM item_change", [], |row| row.get(0))?;
-    let mut save = Save {
-        transaction,
-        scan_id,
-        next_id: last_id.unwrap_or(NO_PARENT) + 1,
-        written: 0,
-        unchanged: HashMap::new(),
-        changed_inside: HashSet::new(),
-    };
-
+    let mut save = Save::new(transaction, scan_id)?;
     let known = items::child(transaction, NO_PARENT, root_path, scan_id)?;
     let root = &tree.nodes()[0];
-    let mut folders = Vec::new();
     if let Some(id) = save.update(NO_PARENT, root_path, root, known.as_ref())? {
         if save.written == 0 {
             save.unchanged.insert(0, id);
         }
-        folders.push((0, id, known.is_some()));
-    }
-    while let Some((folder, folder_id, was_known)) = folders.pop() {
-        check()?;
-        let written = save.written;
-        save.folder(
-            tree,
-            folder,
-            folder_id,
-            was_known,
-            small_file_bytes,
-            &mut folders,
-        )?;
-        if save.written > written {
-            save.mark_changed_inside(tree, folder);
-        }
+        save.contents(tree, id, known.is_some(), small_file_bytes, check)?;
     }
     save.repeat_folders_changed_inside(tree)
 }
 
-struct Save<'a> {
+pub(super) struct Save<'a> {
     transaction: &'a Transaction<'a>,
     scan_id: i64,
     next_id: ItemId,
     /// Number of changes saved so far.
-    written: u64,
+    pub(super) written: u64,
     /// Folders whose own figures are the same as before.
     unchanged: HashMap<NodeId, ItemId>,
     /// Folders with a change anywhere inside.
     changed_inside: HashSet<NodeId>,
 }
 
-impl Save<'_> {
+impl<'a> Save<'a> {
+    pub(super) fn new(transaction: &'a Transaction<'a>, scan_id: i64) -> anyhow::Result<Self> {
+        // Every item has at least one change, so this finds the highest item too.
+        let last_id: Option<ItemId> =
+            transaction.query_row("SELECT max(item_id) FROM item_change", [], |row| row.get(0))?;
+        Ok(Self {
+            transaction,
+            scan_id,
+            next_id: last_id.unwrap_or(NO_PARENT) + 1,
+            written: 0,
+            unchanged: HashMap::new(),
+            changed_inside: HashSet::new(),
+        })
+    }
+
+    /// Save everything below the root of `tree` as the contents of the item `id`.
+    pub(super) fn contents(
+        &mut self,
+        tree: &ScanTree,
+        id: ItemId,
+        was_known: bool,
+        small_file_bytes: u64,
+        check: impl Fn() -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let mut folders = vec![(0, id, was_known)];
+        while let Some((folder, folder_id, was_known)) = folders.pop() {
+            check()?;
+            let written = self.written;
+            self.folder(
+                tree,
+                folder,
+                folder_id,
+                was_known,
+                small_file_bytes,
+                &mut folders,
+            )?;
+            if self.written > written {
+                self.mark_changed_inside(tree, folder);
+            }
+        }
+        Ok(())
+    }
+
     /// Save a folder's direct children, and queue the folders among them.
     fn folder(
         &mut self,
@@ -137,7 +152,7 @@ impl Save<'_> {
     /// same, as they do when something moves within it.
     ///
     /// Comparing two scans can then skip any folder that has no row between them.
-    fn repeat_folders_changed_inside(&mut self, tree: &ScanTree) -> anyhow::Result<()> {
+    pub(super) fn repeat_folders_changed_inside(&mut self, tree: &ScanTree) -> anyhow::Result<()> {
         for folder in std::mem::take(&mut self.changed_inside) {
             if let Some(&id) = self.unchanged.get(&folder) {
                 self.change(id, state_of(&tree.nodes()[folder]))?;
@@ -179,7 +194,7 @@ impl Save<'_> {
         Ok(Some(id))
     }
 
-    fn change(&mut self, id: ItemId, state: State) -> anyhow::Result<()> {
+    pub(super) fn change(&mut self, id: ItemId, state: State) -> anyhow::Result<()> {
         self.transaction
             .prepare_cached("INSERT INTO item_change VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
             .execute(params![
@@ -197,7 +212,7 @@ impl Save<'_> {
         Ok(())
     }
 
-    fn remove(&mut self, item: &Item) -> anyhow::Result<()> {
+    pub(super) fn remove(&mut self, item: &Item) -> anyhow::Result<()> {
         self.change(item.id, State::REMOVED)?;
         if item.state.kind == Kind::Folder {
             self.remove_contents(item.id)?;
