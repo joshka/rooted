@@ -86,11 +86,11 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@v4.39.6
+      - uses: github/codeql-action/init@v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-      - uses: github/codeql-action/analyze@v4.39.6
+      - uses: github/codeql-action/analyze@v4.39.7
 
   # Checks that .github/workflows/actions.lock matches the workflows. To add or bump an action, or
   # fix a failure here, see docs/github-actions.md.
