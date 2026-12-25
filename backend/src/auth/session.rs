@@ -13,8 +13,8 @@ use axum::http::HeaderMap;
 use axum_extra::extract::cookie::{Cookie, Key, SameSite};
 use axum_extra::extract::{CookieJar, SignedCookieJar};
 use chrono::{DateTime, TimeDelta, Utc};
-use rand::RngCore;
-use rand::rngs::OsRng;
+use rand::TryRng;
+use rand::rngs::SysRng;
 
 use super::settings::AuthSettings;
 
@@ -143,7 +143,10 @@ pub fn load_or_create_secret(path: &Path) -> anyhow::Result<[u8; SECRET_BYTES]> 
     }
 
     let mut secret = [0; SECRET_BYTES];
-    OsRng.fill_bytes(&mut secret);
+    // Straight from the operating system, not from a generator seeded by it.
+    SysRng
+        .try_fill_bytes(&mut secret)
+        .context("get random bytes for the signing secret")?;
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
