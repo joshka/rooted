@@ -13,7 +13,7 @@ Returns `{"status":"ok"}` while the server is running.
 
 Query parameters:
 
-- `root_path` optional configured root
+- `root_path` configured root, optional only when there is one
 
 Returns:
 
@@ -78,7 +78,7 @@ Returns the effective scan context, including:
 
 Query parameters:
 
-- `root_path` optional configured root
+- `root_path` configured root, optional only when there is one
 
 Returns what is happening to the root right now:
 
@@ -119,7 +119,7 @@ two add up to the folder's total. Asking for such a file by its path returns an 
 
 Query parameters:
 
-- `root_path` optional configured root
+- `root_path` configured root, optional only when there is one
 - `scan_id` optional specific scan
 
 Returns the merged summary for the root path and its direct children.
@@ -128,7 +128,7 @@ Returns the merged summary for the root path and its direct children.
 
 Query parameters:
 
-- `root_path` optional configured root
+- `root_path` configured root, optional only when there is one
 - `scan_id` optional specific scan
 - `path` optional target path, defaulting to the root
 
@@ -138,7 +138,7 @@ Returns breadcrumbs, merged summary data, and merged direct children.
 
 Query parameters:
 
-- `root_path` optional configured root
+- `root_path` configured root, optional only when there is one
 - `path` optional target path, defaulting to the root
 - `scan_id` optional specific scan, defaulting to the present
 - `compare_scan_id` optional completed scan of the same root, before or after the one shown
@@ -202,7 +202,7 @@ covers only those. A folder that cannot be entered is listed once, without what 
 
 Query parameters:
 
-- `root_path` optional configured root
+- `root_path` configured root, optional only when there is one
 - `path` optional target path, defaulting to the root
 - `range` `30d` (the default), `90d` or `1y`
 

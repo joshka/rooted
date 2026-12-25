@@ -7,7 +7,6 @@ import CompareControls from '../components/CompareControls.vue';
 import CleanupPanel from '../components/CleanupPanel.vue';
 import DescriptionLine from '../components/DescriptionLine.vue';
 import FolderPath from '../components/FolderPath.vue';
-import RootSelector from '../components/RootSelector.vue';
 import ScanButton from '../components/ScanButton.vue';
 import SizeHistory from '../components/SizeHistory.vue';
 import SearchPanel from '../components/SearchPanel.vue';
@@ -66,8 +65,14 @@ async function loadRoots() {
   roots.value = await listScans().then((list) => list.roots, () => roots.value);
 }
 watch(() => status.value?.completed_scan?.id, loadRoots);
-const nextScanAt = computed(
-  () => roots.value.find((root) => root.path === tree.value?.root_path)?.next_scan_at ?? null,
+const root = computed(() => roots.value.find((each) => each.path === tree.value?.root_path));
+const nextScanAt = computed(() => root.value?.next_scan_at ?? null);
+const hasSeveralRoots = computed(() => roots.value.length > 1);
+/** The root goes by its configured name. Without one the server gives its path, which is too long. */
+const breadcrumbs = computed(() =>
+  (tree.value?.breadcrumbs ?? []).map((crumb, index) =>
+    index === 0 && root.value && root.value.name !== root.value.path ? { ...crumb, name: root.value.name } : crumb,
+  ),
 );
 const scanError = ref<string | null>(null);
 const described = shallowRef<Box | null>(null);
@@ -122,10 +127,6 @@ function openScan(id: number) {
   router.push({ query: { ...query, scan_id: isLatest ? undefined : id } });
 }
 
-function openRoot(rootPath: string) {
-  router.push({ query: { root_path: rootPath } });
-}
-
 function goUp(event: KeyboardEvent) {
   if (event.key !== 'Backspace' && event.key !== 'Escape') return;
   if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -134,6 +135,7 @@ function goUp(event: KeyboardEvent) {
   const parent = tree.value.breadcrumbs.at(-2);
   if (from.value > 0) open({ path: tree.value.path, from: 0 });
   else if (parent) open({ path: parent.path, from: 0 });
+  else if (hasSeveralRoots.value) router.push('/');
   else return;
   event.preventDefault();
 }
@@ -187,7 +189,8 @@ watchEffect(() => {
     <header class="top-bar">
       <FolderPath
         v-if="tree"
-        :breadcrumbs="tree.breadcrumbs"
+        :breadcrumbs="breadcrumbs"
+        :has-list="hasSeveralRoots"
         @open="open({ path: $event, from: 0 })"
       />
       <div class="top-bar-actions">
@@ -196,12 +199,6 @@ watchEffect(() => {
           :shown="tree.scan"
           :compared-with="tree.compare_scan"
           @change="compareWith"
-        />
-        <RootSelector
-          v-if="tree && roots.length > 1"
-          :roots="roots.map((root) => root.path)"
-          :selected="tree.root_path"
-          @change="openRoot"
         />
         <RouterLink v-if="scanId" :to="{ query: { ...route.query, scan_id: undefined } }">Latest</RouterLink>
         <button
@@ -213,7 +210,7 @@ watchEffect(() => {
         </button>
         <button :disabled="!tree" aria-keyshortcuts="/" @click="searching = true">Search</button>
         <button :disabled="!tree" @click="cleaning = true">Clean up</button>
-        <RouterLink to="/scans">Scans</RouterLink>
+        <RouterLink :to="{ path: '/scans', query: { root_path: tree?.root_path } }">Scans</RouterLink>
         <ScanButton
           :status="status"
           :folder="tree && !isRoot && !scanId ? tree.path : undefined"

@@ -154,16 +154,22 @@ button {
   color: var(--quiet);
 }
 
+.folder-path a {
+  flex: none;
+  color: var(--quiet);
+  text-decoration: none;
+}
+
 .folder-path button {
   padding: 4px 2px;
 }
 
 .folder-path button:hover,
-.folder-path [aria-current] {
+.folder-path [aria-current='page'] {
   color: var(--text);
 }
 
-.folder-path [aria-current] {
+.folder-path [aria-current='page'] {
   font-weight: 600;
 }
 
@@ -695,4 +701,14 @@ th {
   .top-bar h1 {
     font-size: 15px;
   }
+}
+
+/* List of roots */
+
+.root-list a {
+  font-weight: 600;
+}
+
+.quiet {
+  color: var(--quiet);
 }
