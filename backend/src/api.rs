@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::AppState;
 use crate::config::Root;
 use crate::domain::RunScanRequest;
-use crate::domain::{Scan, TreeResponse};
+use crate::domain::{ChangesResponse, Scan, TreeResponse};
 use crate::scanner::queue::{Job, Requested};
 
 /// Query parameters shared by endpoints that can target a specific root or scan.
@@ -211,6 +211,23 @@ pub async fn tree(
         .map_err(ApiError::from)?
         .map(Json)
         .ok_or_else(|| ApiError::not_found(format!("{path} was not found in that scan")))
+}
+
+/// Return the largest changes between two scans.
+pub async fn changes(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<TreeQuery>,
+) -> Result<Json<ChangesResponse>, ApiError> {
+    let root_path = state
+        .resolve_root(query.root_path.as_deref())
+        .map_err(ApiError::from)?;
+    let path = query.path.unwrap_or_else(|| root_path.clone());
+    state
+        .repository
+        .changes(&root_path, &path, query.scan_id, query.compare_scan_id)
+        .map_err(ApiError::from)?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found(format!("no two scans to compare for {path}")))
 }
 
 /// Return a merged treemap view.

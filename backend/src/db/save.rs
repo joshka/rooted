@@ -1,6 +1,6 @@
 //! Saving a finished scan as the changes since the one before it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::UNIX_EPOCH;
 
 use anyhow::Context;
@@ -32,16 +32,23 @@ pub fn save_tree(
         transaction,
         scan_id,
         next_id: last_id.unwrap_or(NO_PARENT) + 1,
+        written: 0,
+        unchanged: HashMap::new(),
+        changed_inside: HashSet::new(),
     };
 
     let known = items::child(transaction, NO_PARENT, root_path, scan_id)?;
     let root = &tree.nodes()[0];
     let mut folders = Vec::new();
     if let Some(id) = save.update(NO_PARENT, root_path, root, known.as_ref())? {
+        if save.written == 0 {
+            save.unchanged.insert(0, id);
+        }
         folders.push((0, id, known.is_some()));
     }
     while let Some((folder, folder_id, was_known)) = folders.pop() {
         check()?;
+        let written = save.written;
         save.folder(
             tree,
             folder,
@@ -50,14 +57,23 @@ pub fn save_tree(
             small_file_bytes,
             &mut folders,
         )?;
+        if save.written > written {
+            save.mark_changed_inside(tree, folder);
+        }
     }
-    Ok(())
+    save.repeat_folders_changed_inside(tree)
 }
 
 struct Save<'a> {
     transaction: &'a Transaction<'a>,
     scan_id: i64,
     next_id: ItemId,
+    /// Number of changes saved so far.
+    written: u64,
+    /// Folders whose own figures are the same as before.
+    unchanged: HashMap<NodeId, ItemId>,
+    /// Folders with a change anywhere inside.
+    changed_inside: HashSet<NodeId>,
 }
 
 impl Save<'_> {
@@ -87,10 +103,14 @@ impl Save<'_> {
             if !is_folder && !is_followed && node.counted.allocated_bytes < small_file_bytes {
                 continue;
             }
+            let written = self.written;
             let Some(item_id) = self.update(folder_id, &node.name, node, before.as_ref())? else {
                 continue;
             };
             if is_folder {
+                if self.written == written {
+                    self.unchanged.insert(id, item_id);
+                }
                 queue.push((id, item_id, before.is_some()));
             } else if before.is_some_and(|item| item.state.kind == Kind::Folder) {
                 self.remove_contents(item_id)?;
@@ -98,6 +118,30 @@ impl Save<'_> {
         }
         for item in known.into_values().filter(|item| item.state.exists()) {
             self.remove(&item)?;
+        }
+        Ok(())
+    }
+
+    /// Note that something directly inside a folder has changed.
+    fn mark_changed_inside(&mut self, tree: &ScanTree, folder: NodeId) {
+        let mut next = Some(folder);
+        while let Some(folder) = next {
+            if !self.changed_inside.insert(folder) {
+                break;
+            }
+            next = tree.nodes()[folder].parent;
+        }
+    }
+
+    /// Give every folder with a change inside a row of its own, even if its figures came out the
+    /// same, as they do when something moves within it.
+    ///
+    /// Comparing two scans can then skip any folder that has no row between them.
+    fn repeat_folders_changed_inside(&mut self, tree: &ScanTree) -> anyhow::Result<()> {
+        for folder in std::mem::take(&mut self.changed_inside) {
+            if let Some(&id) = self.unchanged.get(&folder) {
+                self.change(id, state_of(&tree.nodes()[folder]))?;
+            }
         }
         Ok(())
     }
@@ -135,7 +179,7 @@ impl Save<'_> {
         Ok(Some(id))
     }
 
-    fn change(&self, id: ItemId, state: State) -> anyhow::Result<()> {
+    fn change(&mut self, id: ItemId, state: State) -> anyhow::Result<()> {
         self.transaction
             .prepare_cached("INSERT INTO item_change VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?
             .execute(params![
@@ -149,10 +193,11 @@ impl Save<'_> {
                 state.modified_at,
             ])
             .with_context(|| format!("save the change to item {id}"))?;
+        self.written += 1;
         Ok(())
     }
 
-    fn remove(&self, item: &Item) -> anyhow::Result<()> {
+    fn remove(&mut self, item: &Item) -> anyhow::Result<()> {
         self.change(item.id, State::REMOVED)?;
         if item.state.kind == Kind::Folder {
             self.remove_contents(item.id)?;
@@ -160,7 +205,7 @@ impl Save<'_> {
         Ok(())
     }
 
-    fn remove_contents(&self, folder: ItemId) -> anyhow::Result<()> {
+    fn remove_contents(&mut self, folder: ItemId) -> anyhow::Result<()> {
         let mut folders = vec![folder];
         while let Some(folder) = folders.pop() {
             for item in items::children(self.transaction, folder, self.scan_id)? {

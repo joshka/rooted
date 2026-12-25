@@ -70,6 +70,9 @@ An item has a row only for the scans in which it changed. Its state at any scan 
 or before that scan, so one folder can be read at any time in history without loading the rest, and
 scanning an unchanged disk again adds almost nothing.
 
+A folder also gets a row when anything inside it changed, even if its own figures came out the same.
+Comparing two scans can therefore skip every folder without a row between them.
+
 Every folder is stored. Files, symlinks and other entries are stored from 1 MiB up. Smaller ones
 only count towards their folder's total, and the API reports them together as whatever the folder's
 listed children do not account for. Once a file has been stored it is followed until it is deleted,

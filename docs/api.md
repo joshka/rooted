@@ -114,6 +114,23 @@ Returns a folder with two levels of children in `node`:
 null for a root that has never been scanned, and `node` is then empty. An unknown path or scan is a
 404.
 
+## `GET /api/changes`
+
+Takes the same query parameters as `/api/tree`. Without `compare_scan_id` it compares with the
+completed scan before.
+
+Returns `scan`, `compare_scan`, the path's `size_bytes` and `previous_size_bytes`, and up to 50
+`changes`, largest first, each with its own two sizes. A size of 0 means it did not exist in that
+scan.
+
+Each change names the folder responsible rather than every folder above it. Starting from the path, a
+folder is replaced by its contents while one thing inside accounts for more than half of what changed
+there, or while growth and shrinkage inside largely cancel out. A new or deleted folder is named as a
+whole. Changes never overlap, and a moved folder is one deletion and one addition. They need not add
+up to the total: changes to small files next to a larger change are left out.
+
+It is a 404 if there is no scan to compare with or the path is in neither.
+
 ## `GET /api/treemap`
 
 Same query parameters as `/api/path`.

@@ -129,6 +129,7 @@ pub fn build_router(state: Arc<AppState>, auth: Arc<Auth>) -> anyhow::Result<Rou
         .route("/api/overview", get(api::overview))
         .route("/api/path", get(api::path_detail))
         .route("/api/tree", get(api::tree))
+        .route("/api/changes", get(api::changes))
         .route("/api/treemap", get(api::treemap))
         .route("/api/diff", get(api::diff))
         .layer(TraceLayer::new_for_http())

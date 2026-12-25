@@ -251,6 +251,32 @@ pub struct OtherNodes {
     pub previous_size_bytes: Option<u64>,
 }
 
+/// Response payload for the largest changes between two scans.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChangesResponse {
+    pub root_path: String,
+    pub path: String,
+    pub scan: Scan,
+    /// The scan that `previous_size_bytes` refers to. It can be the later of the two.
+    pub compare_scan: Scan,
+    pub size_bytes: u64,
+    pub previous_size_bytes: u64,
+    /// Largest change first. None of them contains another.
+    pub changes: Vec<Change>,
+}
+
+/// A file or folder that grew, shrank, appeared or was deleted.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Change {
+    pub path: String,
+    pub name: String,
+    pub entry_type: EntryType,
+    /// Zero if it does not exist in the scan being shown.
+    pub size_bytes: u64,
+    /// Zero if it does not exist in the scan being compared with.
+    pub previous_size_bytes: u64,
+}
+
 /// Scan progress endpoint payload.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProgressResponse {
