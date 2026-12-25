@@ -81,8 +81,19 @@ export interface Status {
   last_rescan: Scan | null;
 }
 
+export interface RootStatus {
+  id: string;
+  name: string;
+  path: string;
+  /** The last completed full scan. */
+  last_scan: Scan | null;
+  next_scan_at: string | null;
+  queued: boolean;
+}
+
 export interface ScanListResponse {
   configured_roots: string[];
+  roots: RootStatus[];
   scans: Scan[];
 }
 
