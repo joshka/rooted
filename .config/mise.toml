@@ -3,7 +3,7 @@
 # runs, apart from the container image and the actions lockfile.
 
 [tools]
-rust = { version = "1.100.0", components = "clippy,rustfmt" }
+rust = { version = "1.100.1", components = "clippy,rustfmt" }
 node = "26"
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"
 "aqua:crate-ci/typos" = "1.53.0"
