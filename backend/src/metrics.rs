@@ -13,7 +13,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use subtle::ConstantTimeEq;
 use tracing::error;
 
@@ -24,7 +24,7 @@ use crate::auth;
 const CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
 
 /// Disk figures older than this are not reported.
-const OUT_OF_DATE: TimeDelta = TimeDelta::hours(1);
+const OUT_OF_DATE: SignedDuration = SignedDuration::from_hours(1);
 
 /// How `/metrics` is served.
 #[derive(Debug)]
@@ -91,7 +91,7 @@ async fn metrics(
         )
             .into_response();
     }
-    match render(&state, Utc::now()) {
+    match render(&state, Timestamp::now()) {
         Ok(body) => ([(header::CONTENT_TYPE, CONTENT_TYPE)], body).into_response(),
         Err(error) => {
             error!("unable to gather metrics: {error:#}");
@@ -138,7 +138,7 @@ const FAMILIES: [(&str, &str); 9] = [
 ];
 
 /// One gauge for each root that has it, labelled by the root's ID and nothing else.
-fn render(state: &AppState, now: DateTime<Utc>) -> anyhow::Result<String> {
+fn render(state: &AppState, now: Timestamp) -> anyhow::Result<String> {
     let mut samples: [Vec<(String, f64)>; FAMILIES.len()] = Default::default();
     for root in &state.config.roots {
         let path = root.path.to_string_lossy();
@@ -179,8 +179,8 @@ fn render(state: &AppState, now: DateTime<Utc>) -> anyhow::Result<String> {
     Ok(body)
 }
 
-fn seconds(time: DateTime<Utc>) -> f64 {
-    time.timestamp_millis() as f64 / 1000.0
+fn seconds(time: Timestamp) -> f64 {
+    time.as_millisecond() as f64 / 1000.0
 }
 
 fn escape(label: &str) -> String {

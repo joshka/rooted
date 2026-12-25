@@ -1,15 +1,16 @@
 use std::time::Instant;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::Timestamp;
 use tempfile::tempdir;
 
 use super::disk::{LISTED, disk, listing, scan};
 use crate::db::Repository;
 use crate::db::history::thin_out;
 use crate::domain::HistoryPoint;
+use crate::time::days;
 
 fn sizes(repository: &Repository, path: &str) -> Option<Vec<Option<u64>>> {
-    let history = repository.history("/scan", path, DateTime::UNIX_EPOCH);
+    let history = repository.history("/scan", path, Timestamp::UNIX_EPOCH);
     let points = history.unwrap()?.points.into_iter();
     Some(points.map(|point| point.size_bytes).collect())
 }
@@ -45,12 +46,12 @@ fn points_match_each_scan_and_leave_gaps() {
     assert_eq!(sizes(&repository, "/other"), None);
 
     // Points before the range are left out, but still decide the size at its start.
-    let long_ago = (Utc::now() - TimeDelta::days(60)).to_rfc3339();
+    let long_ago = (Timestamp::now() - days(60)).to_string();
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute("UPDATE scan SET completed_at = ?1 WHERE id = 1", [long_ago])
         .unwrap();
-    let since = Utc::now() - TimeDelta::days(30);
+    let since = Timestamp::now() - days(30);
     let history = repository.history("/scan", "/scan/a", since).unwrap();
     let points = history.unwrap().points;
     assert_eq!(points.len(), 4);
@@ -63,7 +64,7 @@ fn thinning_out_keeps_ends_spikes_and_gaps() {
         let sizes = sizes.into_iter().enumerate();
         let points = sizes.map(|(index, size_bytes)| HistoryPoint {
             scan_id: index as i64,
-            completed_at: Utc::now(),
+            completed_at: Timestamp::now(),
             size_bytes,
             unreadable_count: 0,
         });

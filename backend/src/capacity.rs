@@ -11,7 +11,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 use tracing::warn;
 
@@ -24,7 +24,7 @@ use crate::scanner::mounts::{Mount, read_mounts};
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(15 * 60);
 
 /// A disk that has not been measured for this long is not shown.
-const OUT_OF_DATE: TimeDelta = TimeDelta::hours(1);
+const OUT_OF_DATE: SignedDuration = SignedDuration::from_hours(1);
 
 /// The space on one filesystem, counted the way `df` counts it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -43,7 +43,7 @@ pub struct Disk {
     pub roots: Vec<PathBuf>,
     #[serde(flatten)]
     pub capacity: Capacity,
-    pub sampled_at: DateTime<Utc>,
+    pub sampled_at: Timestamp,
     /// `None` when usage is not growing, or there is not yet enough history to say.
     pub estimate: Option<Estimate>,
 }
@@ -86,7 +86,7 @@ pub fn measure(path: &Path) -> io::Result<Option<Capacity>> {
 }
 
 /// Measure every root and remember the results.
-pub fn sample(repository: &Repository, roots: &[Root], now: DateTime<Utc>) {
+pub fn sample(repository: &Repository, roots: &[Root], now: Timestamp) {
     for root in roots {
         let path = root.path.to_string_lossy();
         let saved = match measure(&root.path) {
@@ -101,11 +101,7 @@ pub fn sample(repository: &Repository, roots: &[Root], now: DateTime<Utc>) {
 }
 
 /// The latest figures for every disk that has a root on it.
-pub fn disks(
-    repository: &Repository,
-    roots: &[Root],
-    now: DateTime<Utc>,
-) -> anyhow::Result<Vec<Disk>> {
+pub fn disks(repository: &Repository, roots: &[Root], now: Timestamp) -> anyhow::Result<Vec<Disk>> {
     let mounts = read_mounts()?;
     let mut disks: Vec<(String, Disk)> = Vec::new();
     for root in roots {

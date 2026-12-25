@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use chrono::Utc;
+use jiff::Timestamp;
 use tracing::{debug, info, warn};
 
 use self::cancel::{CancelFlag, Cancelled};
@@ -257,7 +257,7 @@ impl<'a> Progress<'a> {
             files_processed: self.files,
             dirs_processed: self.directories,
             bytes_observed,
-            updated_at: Utc::now(),
+            updated_at: Timestamp::now(),
         };
         self.saved_at = Instant::now();
         Ok(())

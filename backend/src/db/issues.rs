@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::Context;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use rusqlite::{Connection, params};
 
 use super::Repository;
@@ -28,7 +28,7 @@ const PAGE: usize = 100;
 #[derive(Debug, Default)]
 pub struct NewIssues {
     counts: BTreeMap<IssueCause, u64>,
-    listed: Vec<(String, String, IssueCause, DateTime<Utc>)>,
+    listed: Vec<(String, String, IssueCause, Timestamp)>,
     /// How many paths the scan has listed so far, saved or not.
     disappeared: usize,
     others: usize,
@@ -44,7 +44,7 @@ impl NewIssues {
         };
         if *listed < most {
             *listed += 1;
-            self.listed.push((path(), message, cause, Utc::now()));
+            self.listed.push((path(), message, cause, Timestamp::now()));
         }
     }
 }
@@ -68,7 +68,7 @@ impl Repository {
                     path,
                     message,
                     cause.as_str(),
-                    found_at.to_rfc3339()
+                    found_at.to_string()
                 ])
                 .with_context(|| format!("insert scan issue for {path}"))?;
         }

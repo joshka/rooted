@@ -12,11 +12,12 @@ use anyhow::{Context, bail};
 use axum::http::HeaderMap;
 use axum_extra::extract::cookie::{Cookie, Key, SameSite};
 use axum_extra::extract::{CookieJar, SignedCookieJar};
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use rand::TryRng;
 use rand::rngs::SysRng;
 
 use super::settings::AuthSettings;
+use crate::time::days;
 
 const COOKIE: &str = "rooted_session";
 const SECRET_BYTES: usize = 32;
@@ -31,10 +32,10 @@ pub enum Method {
 impl Method {
     /// How long a session lasts. With OIDC, signing in again usually takes no typing, so it is short
     /// enough to notice when the provider no longer allows someone.
-    fn lifetime(self) -> TimeDelta {
+    fn lifetime(self) -> SignedDuration {
         match self {
-            Self::Password => TimeDelta::days(30),
-            Self::Oidc => TimeDelta::days(1),
+            Self::Password => days(30),
+            Self::Oidc => days(1),
         }
     }
 }
@@ -69,30 +70,30 @@ impl SessionKeys {
             SignedCookieJar::from_headers(headers, key.clone())
                 .get(COOKIE)
                 .and_then(|cookie| cookie.value().parse().ok())
-                .and_then(|seconds| DateTime::from_timestamp(seconds, 0))
-                .is_some_and(|expires_at| Utc::now() < expires_at)
+                .and_then(|seconds| Timestamp::from_second(seconds).ok())
+                .is_some_and(|expires_at| Timestamp::now() < expires_at)
         })
     }
 
     /// Cookies that sign someone in. `secure` keeps the cookie off unencrypted connections.
     pub fn sign_in(&self, method: Method, secure: bool) -> SignedCookieJar {
-        self.sign_in_until(method, secure, Utc::now() + method.lifetime())
+        self.sign_in_until(method, secure, Timestamp::now() + method.lifetime())
     }
 
     pub(super) fn sign_in_until(
         &self,
         method: Method,
         secure: bool,
-        expires_at: DateTime<Utc>,
+        expires_at: Timestamp,
     ) -> SignedCookieJar {
         let (_, key) = self
             .keys
             .iter()
             .find(|(candidate, _)| *candidate == method)
             .expect("only configured methods can sign someone in");
-        let max_age = expires_at - Utc::now();
+        let max_age = expires_at - Timestamp::now();
         SignedCookieJar::new(key.clone()).add(
-            Cookie::build((COOKIE, expires_at.timestamp().to_string()))
+            Cookie::build((COOKIE, expires_at.as_second().to_string()))
                 .path("/")
                 .http_only(true)
                 .same_site(SameSite::Lax)
@@ -109,13 +110,13 @@ pub fn sign_out() -> CookieJar {
             .path("/")
             .http_only(true)
             .same_site(SameSite::Lax)
-            .max_age(cookie_seconds(TimeDelta::zero())),
+            .max_age(cookie_seconds(SignedDuration::ZERO)),
     )
 }
 
 /// Convert to the duration type that cookies use.
-pub fn cookie_seconds(duration: TimeDelta) -> cookie::time::Duration {
-    cookie::time::Duration::seconds(duration.num_seconds())
+pub fn cookie_seconds(duration: SignedDuration) -> cookie::time::Duration {
+    cookie::time::Duration::seconds(duration.as_secs())
 }
 
 /// Make a key that depends on every part. Lengths are included so that parts cannot run together.

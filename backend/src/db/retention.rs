@@ -3,8 +3,10 @@
 use std::collections::HashSet;
 
 use anyhow::Context;
-use chrono::{DateTime, TimeDelta, Utc};
+use jiff::Timestamp;
 use rusqlite::{Transaction, params};
+
+use crate::time::days;
 
 /// How long scans are kept. The latest completed scan of a root is always kept.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,17 +31,17 @@ impl Retention {
     ///
     /// The scan kept for a week is its first, which is also the first to reach the age where only
     /// one is kept. So the choice does not depend on how often this runs.
-    pub fn expired(&self, scans: &[(i64, DateTime<Utc>)], now: DateTime<Utc>) -> Vec<i64> {
+    pub fn expired(&self, scans: &[(i64, Timestamp)], now: Timestamp) -> Vec<i64> {
         let mut weeks = HashSet::new();
         let latest = scans.last().map(|(id, _)| *id);
         scans
             .iter()
             .filter(|(id, completed_at)| {
-                let first_of_week = weeks.insert(completed_at.timestamp().div_euclid(7 * 86_400));
-                let age = now - completed_at;
+                let first_of_week = weeks.insert(completed_at.as_second().div_euclid(7 * 86_400));
+                let age = now - *completed_at;
                 let keep = Some(*id) == latest
-                    || age <= TimeDelta::days(self.keep_all_days.into())
-                    || (first_of_week && age <= TimeDelta::days(self.keep_weekly_days.into()));
+                    || age <= days(self.keep_all_days.into())
+                    || (first_of_week && age <= days(self.keep_weekly_days.into()));
                 !keep
             })
             .map(|(id, _)| *id)
@@ -100,12 +102,12 @@ pub fn remove_scans(
 pub fn remove_leftovers(
     transaction: &Transaction<'_>,
     root_path: &str,
-    before: DateTime<Utc>,
+    before: Timestamp,
 ) -> anyhow::Result<()> {
     transaction.execute(
         "DELETE FROM scan WHERE root_path = ?1 AND started_at < ?2
              AND status NOT IN ('completed', 'running')",
-        params![root_path, before.to_rfc3339()],
+        params![root_path, before.to_string()],
     )?;
     transaction.execute(
         "DELETE FROM scan_issue WHERE scan_id NOT IN (SELECT id FROM scan)",

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::routing::{get, post};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use tower_http::trace::TraceLayer;
 use tracing::error;
 
@@ -44,8 +44,8 @@ impl AppState {
                 .roots
                 .iter()
                 .map(|root| (root.path.clone(), root.schedule.clone())),
-            config.time_zone,
-            Utc::now(),
+            config.time_zone.clone(),
+            Timestamp::now(),
             |path| {
                 let scans = repository.list_scans(path.to_str());
                 scans.ok()?.first().map(|scan| scan.started_at)
@@ -78,7 +78,7 @@ impl AppState {
     }
 
     /// The next scheduled scan of a root.
-    pub fn next_scan(&self, root: &Path) -> Option<DateTime<Utc>> {
+    pub fn next_scan(&self, root: &Path) -> Option<Timestamp> {
         self.timetable().next(root)
     }
 
@@ -98,7 +98,7 @@ impl AppState {
             let mut ticker = tokio::time::interval(SCHEDULE_TICK);
             loop {
                 ticker.tick().await;
-                let due = state.timetable().due(Utc::now());
+                let due = state.timetable().due(Timestamp::now());
                 for root in due.iter().filter_map(|path| state.config.root(path)) {
                     let job = Job {
                         root: root.path.clone(),
@@ -127,7 +127,7 @@ impl AppState {
                 let state = Arc::clone(&state);
                 // A network disk can be slow to answer, and saving waits for a finishing scan.
                 let sampled = tokio::task::spawn_blocking(move || {
-                    capacity::sample(&state.repository, &state.config.roots, Utc::now());
+                    capacity::sample(&state.repository, &state.config.roots, Timestamp::now());
                 });
                 if let Err(error) = sampled.await {
                     error!("measuring the disks failed: {error}");

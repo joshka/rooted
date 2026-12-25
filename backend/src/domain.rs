@@ -4,7 +4,7 @@
 //! updates, and merged views that combine a running scan with the previous completed scan.
 //! Keeping those concepts in one module makes API payloads and persistence records easy to line up.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Persisted lifecycle state for a scan job.
@@ -70,8 +70,8 @@ pub enum Freshness {
 pub struct Scan {
     pub id: i64,
     pub root_path: String,
-    pub started_at: DateTime<Utc>,
-    pub completed_at: Option<DateTime<Utc>>,
+    pub started_at: Timestamp,
+    pub completed_at: Option<Timestamp>,
     pub status: ScanStatus,
     pub label: Option<String>,
     /// The completed scan before this one that is still kept.
@@ -89,7 +89,7 @@ pub struct ScanProgress {
     pub files_processed: u64,
     pub dirs_processed: u64,
     pub bytes_observed: u64,
-    pub updated_at: DateTime<Utc>,
+    pub updated_at: Timestamp,
 }
 
 /// Why something could not be read, taken from the system error.
@@ -134,7 +134,7 @@ pub struct ScanIssue {
     pub path: String,
     pub message: String,
     pub cause: IssueCause,
-    pub created_at: DateTime<Utc>,
+    pub created_at: Timestamp,
 }
 
 /// A filesystem node prepared for the UI.
@@ -151,7 +151,7 @@ pub struct PathNode {
     pub child_count: u64,
     /// How many files and folders inside could not be read. The sizes leave those out.
     pub unreadable_count: u64,
-    pub modified_at: Option<DateTime<Utc>>,
+    pub modified_at: Option<Timestamp>,
     pub freshness: Freshness,
     pub source_scan_id: Option<i64>,
 }
@@ -275,7 +275,7 @@ pub struct TreeNode {
     pub child_count: u64,
     /// How many files and folders inside could not be read. The size leaves those out.
     pub unreadable_count: u64,
-    pub modified_at: Option<DateTime<Utc>>,
+    pub modified_at: Option<Timestamp>,
     pub freshness: Freshness,
     /// The size in the scan being compared with, or 0 if it did not exist then.
     pub previous_size_bytes: Option<u64>,
@@ -339,7 +339,7 @@ pub struct HistoryResponse {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HistoryPoint {
     pub scan_id: i64,
-    pub completed_at: DateTime<Utc>,
+    pub completed_at: Timestamp,
     /// `None` if it did not exist then.
     pub size_bytes: Option<u64>,
     /// How many files and folders the size leaves out because they could not be read.
@@ -389,7 +389,7 @@ pub struct DiffResponse {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Rescan {
     pub path: String,
-    pub completed_at: DateTime<Utc>,
+    pub completed_at: Timestamp,
 }
 
 /// A file or folder found by a search.
@@ -399,7 +399,7 @@ pub struct SearchHit {
     pub name: String,
     pub entry_type: EntryType,
     pub size_bytes: u64,
-    pub modified_at: Option<DateTime<Utc>>,
+    pub modified_at: Option<Timestamp>,
 }
 
 /// Search endpoint payload.

@@ -2,8 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use chrono::{DateTime, TimeDelta, Utc};
-use chrono_tz::Tz;
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use tempfile::tempdir;
 
 use crate::config::{Config, parse_scan_rules};
@@ -11,30 +11,30 @@ use crate::db::Repository;
 use crate::scanner::queue::{Job, Requested, ScanQueue};
 use crate::scheduler::{Schedule, Timetable};
 
-fn at(time: &str) -> DateTime<Utc> {
+fn at(time: &str) -> Timestamp {
     time.parse().unwrap()
 }
 
-fn timetable(schedule: &str, zone: Tz, now: &str, last: Option<&str>) -> Timetable {
+fn timetable(schedule: &str, zone: TimeZone, now: &str, last: Option<&str>) -> Timetable {
     let schedule = Schedule::parse(schedule).unwrap();
     let roots = [(PathBuf::from("/scan"), schedule)];
     Timetable::new(roots, zone, at(now), |_| last.map(at))
 }
 
 /// Run a fake clock from `from` to `to`, returning the times at which a scan fell due.
-fn run(timetable: &mut Timetable, from: &str, to: &str) -> Vec<DateTime<Utc>> {
+fn run(timetable: &mut Timetable, from: &str, to: &str) -> Vec<Timestamp> {
     let mut now = at(from);
     let mut runs = Vec::new();
     while now <= at(to) {
         if !timetable.due(now).is_empty() {
             runs.push(now);
         }
-        now += TimeDelta::minutes(1);
+        now += SignedDuration::from_mins(1);
     }
     runs
 }
 
-fn next(timetable: &Timetable) -> DateTime<Utc> {
+fn next(timetable: &Timetable) -> Timestamp {
     timetable.next(Path::new("/scan")).unwrap()
 }
 
@@ -45,14 +45,19 @@ fn a_daily_scan_runs_once_a_day_through_both_clock_changes() {
         ("2027-03-26T12:00:00Z", "2027-03-30T12:00:00Z"),
         ("2027-10-29T12:00:00Z", "2027-11-02T12:00:00Z"),
     ] {
-        let mut table = timetable("30 2 * * *", Tz::Europe__Oslo, from, None);
+        let mut table = timetable(
+            "30 2 * * *",
+            TimeZone::get("Europe/Oslo").unwrap(),
+            from,
+            None,
+        );
         assert_eq!(run(&mut table, from, to).len(), 4);
     }
 }
 
 #[test]
 fn a_small_step_back_does_not_repeat_a_scan() {
-    let mut table = timetable("daily", Tz::UTC, "2027-01-01T02:00:00Z", None);
+    let mut table = timetable("daily", TimeZone::UTC, "2027-01-01T02:00:00Z", None);
     assert_eq!(table.due(at("2027-01-01T03:00:00Z")).len(), 1);
     assert!(table.due(at("2027-01-01T02:00:00Z")).is_empty());
     assert!(table.due(at("2027-01-01T03:00:00Z")).is_empty());
@@ -60,14 +65,15 @@ fn a_small_step_back_does_not_repeat_a_scan() {
 
 #[test]
 fn a_clock_that_was_far_ahead_is_planned_again() {
-    let mut table = timetable("daily", Tz::UTC, "2030-01-01T00:00:00Z", None);
+    let mut table = timetable("daily", TimeZone::UTC, "2030-01-01T00:00:00Z", None);
     assert!(table.due(at("2027-01-01T00:00:00Z")).is_empty());
     assert_eq!(next(&table), at("2027-01-01T03:00:00Z"));
 }
 
 #[test]
 fn a_restart_runs_only_a_scan_missed_within_the_hour() {
-    let next_after = |now: &str, last: Option<&str>| next(&timetable("daily", Tz::UTC, now, last));
+    let next_after =
+        |now: &str, last: Option<&str>| next(&timetable("daily", TimeZone::UTC, now, last));
     let tomorrow = at("2027-01-02T03:00:00Z");
     let now = "2027-01-01T03:30:00Z";
     // Missed half an hour ago.
@@ -81,10 +87,12 @@ fn a_restart_runs_only_a_scan_missed_within_the_hour() {
 
 #[test]
 fn an_interval_counts_from_the_last_scan() {
-    let every = Schedule::Every(TimeDelta::hours(6));
+    let every = Schedule::Every(SignedDuration::from_hours(6));
     let roots = [(PathBuf::from("/scan"), every)];
     let now = at("2027-01-01T01:00:00Z");
-    let table = Timetable::new(roots, Tz::UTC, now, |_| Some(at("2027-01-01T00:00:00Z")));
+    let table = Timetable::new(roots, TimeZone::UTC, now, |_| {
+        Some(at("2027-01-01T00:00:00Z"))
+    });
     assert_eq!(next(&table), at("2027-01-01T06:00:00Z"));
 }
 

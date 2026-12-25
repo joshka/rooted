@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::body::Bytes;
 use axum::routing::post;
-use chrono::{TimeDelta, Utc};
+use jiff::{SignedDuration, Timestamp};
 use tempfile::{TempDir, tempdir};
 use tokio::net::TcpListener;
 
@@ -94,7 +94,8 @@ impl Fixture {
             available_bytes: 100 - percent,
         };
         // Newer than any sample before it.
-        let now = Utc::now() + TimeDelta::seconds(self.samples.fetch_add(1, Ordering::Relaxed));
+        let now = Timestamp::now()
+            + SignedDuration::from_secs(self.samples.fetch_add(1, Ordering::Relaxed));
         let repository = &self.state.repository;
         repository
             .add_disk_sample(&self.root, now, capacity)

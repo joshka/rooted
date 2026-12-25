@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use chrono::Utc;
+use jiff::Timestamp;
 use tempfile::tempdir;
 
 use crate::capacity::Capacity;
@@ -41,7 +41,7 @@ fn history_follows_a_root_to_its_new_path() {
         available_bytes: 1,
     };
     repository
-        .add_disk_sample(old_name, Utc::now(), capacity)
+        .add_disk_sample(old_name, Timestamp::now(), capacity)
         .unwrap();
     repository
         .set_alert_state(&format!("scan:{old_name}"), Some(1))

@@ -8,7 +8,7 @@ use std::cmp::Reverse;
 use std::sync::Arc;
 
 use anyhow::anyhow;
-use chrono::DateTime;
+use jiff::Timestamp;
 use rusqlite::Connection;
 
 use super::items::{ItemId, Kind, NO_PARENT};
@@ -205,7 +205,9 @@ impl Repository {
                             Kind::File | Kind::Removed => EntryType::File,
                         },
                         size_bytes: found.size_bytes,
-                        modified_at: found.modified_at.and_then(DateTime::from_timestamp_millis),
+                        modified_at: found
+                            .modified_at
+                            .and_then(|time| Timestamp::from_millisecond(time).ok()),
                     })
                 })
                 .collect();

@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
-use chrono::{TimeDelta, Utc};
+use jiff::Timestamp;
 use tempfile::tempdir;
 
 use super::disk::{Disk, listing, scan};
 use crate::db::retention::{Retention, remove_scans};
 use crate::db::{Repository, StorageRules};
+use crate::time::days;
 
 /// Small and repeatable, which is all these tests need.
 struct Random(u64);
@@ -124,11 +125,11 @@ fn old_scans_thin_out_to_one_a_week_and_then_none() {
         keep_all_days: 30,
         keep_weekly_days: 365,
     };
-    let start = Utc::now();
+    let start = Timestamp::now();
     let mut kept = Vec::new();
     // A scan a day for two years, tidying up after each.
     for day in 0..730 {
-        let now = start + TimeDelta::days(day);
+        let now = start + days(day);
         kept.push((day, now));
         let expired = retention.expired(&kept, now);
         kept.retain(|(id, _)| !expired.contains(id));
@@ -140,7 +141,7 @@ fn old_scans_thin_out_to_one_a_week_and_then_none() {
     assert!((358..=365).contains(weekly.last().unwrap()));
 
     // The latest scan stays, however old it is.
-    let much_later = start + TimeDelta::days(5_000);
+    let much_later = start + days(5_000);
     assert_eq!(retention.expired(&kept, much_later).len(), kept.len() - 1);
 }
 
@@ -153,7 +154,7 @@ fn completing_a_scan_removes_expired_ones() {
     let old = scan(&repository, &disk);
     let failed = repository.start_scan("/scan", None).unwrap().id;
     repository.fail_scan(failed, "stopped").unwrap();
-    let long_ago = (Utc::now() - TimeDelta::days(400)).to_rfc3339();
+    let long_ago = (Timestamp::now() - days(400)).to_string();
     rusqlite::Connection::open(&path)
         .unwrap()
         .execute(
@@ -168,4 +169,23 @@ fn completing_a_scan_removes_expired_ones() {
     assert_eq!(scans[0].previous_scan_id, None);
     assert!(listing(&repository, old).is_empty());
     assert_eq!(listing(&repository, new)["/scan"], (5, 1, 1));
+}
+
+#[test]
+fn scans_can_be_kept_for_longer_than_the_calendar_goes_back() {
+    let temp = tempdir().unwrap();
+    let rules = StorageRules {
+        retention: Retention {
+            keep_all_days: u32::MAX,
+            keep_weekly_days: u32::MAX,
+        },
+        ..StorageRules::default()
+    };
+    let repository = Repository::open_with(&temp.path().join("rooted.db"), rules).unwrap();
+    let failed = repository.start_scan("/scan", None).unwrap().id;
+    repository.fail_scan(failed, "stopped").unwrap();
+    repository
+        .remove_expired_scans("/scan", Timestamp::now())
+        .unwrap();
+    assert!(repository.get_scan(failed).unwrap().is_some());
 }
