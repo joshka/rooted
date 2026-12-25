@@ -15,5 +15,5 @@ Do not open public issues for suspected vulnerabilities. Email `security@example
 
 ## Deployment Expectations
 
-rooted does not include in-app authentication. Deploy it behind a reverse proxy and external
-authentication layer before exposing it to any network you do not fully trust.
+Sign-in is off by default. Turn on [sign-in](docs/sign-in.md), or use a reverse proxy that handles
+login, before exposing rooted to any network you do not fully trust.

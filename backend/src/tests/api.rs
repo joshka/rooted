@@ -7,6 +7,7 @@ use tempfile::tempdir;
 use tower::ServiceExt;
 
 use crate::app::{AppState, build_router};
+use crate::auth::{Auth, AuthSettings};
 use crate::config::{Config, Root, parse_scan_rules};
 use crate::db::{Repository, StorageRules};
 use crate::scanner::run_scan;
@@ -50,7 +51,8 @@ async fn overview_endpoint_returns_json() {
     )
     .unwrap();
 
-    let app = build_router(state).unwrap();
+    let auth = Auth::new(AuthSettings::default(), &temp.path().join("session.key")).unwrap();
+    let app = build_router(state, Arc::new(auth)).unwrap();
     let response = app
         .oneshot(
             Request::builder()

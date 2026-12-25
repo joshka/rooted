@@ -12,6 +12,8 @@ All notable changes to this project will be documented in this file.
 - Name roots and give each its own rules in a TOML file set by `ROOTED_CONFIG`.
 - Refuse roots that would count each other's files. A root that is missing at startup no longer
   stops the others.
+- Add optional sign-in with a shared password or an OpenID Connect provider. See `docs/sign-in.md`.
+- Refuse requests from other sites that would change something. A proxy must pass on the `Host` header.
 - Run the container as user 1000 with a read-only filesystem and no capabilities, scan `/home`
   instead of all of `/`, and accept connections only from the same machine. A data volume from an
   earlier version belongs to root: see "Which User It Runs As" in `docs/deployment.md`.

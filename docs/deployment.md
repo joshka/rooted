@@ -52,17 +52,19 @@ docker compose run --rm --user 0:0 --cap-add CHOWN --cap-add DAC_OVERRIDE rooted
 check, through `rooted health`. It shows nothing private, so a proxy or uptime monitor can call it
 without signing in.
 
-## Reverse Proxy and External Auth
+## Sign-in and Reverse Proxies
 
-rooted intentionally omits in-app auth. Put it behind a reverse proxy plus an external auth layer.
+Sign-in is off by default. Before letting other machines connect, do one of these:
 
-Common patterns:
+- set `ROOTED_PASSWORD`, or connect an OpenID Connect provider. See [Sign-in](sign-in.md).
+- put rooted behind a reverse proxy that handles login, and do not publish rooted's own port.
 
-- Nginx or Caddy in front of rooted, with Authelia protecting the route
-- Traefik forward auth to oauth2-proxy
-- reverse-proxy-native OIDC integration
+Use HTTPS if people connect from outside your home network, since a password or session sent over plain
+HTTP can be read on the way. A reverse proxy such as Caddy can provide it.
 
-Do not expose the app directly to the internet without protection.
+A proxy has to pass on the original `Host` header. Caddy and Traefik do by default. Nginx needs
+`proxy_set_header Host $http_host;`. rooted compares it with the page's address to refuse changes
+requested by other sites, whether or not sign-in is on.
 
 ## Environment Variables
 
@@ -80,6 +82,7 @@ Do not expose the app directly to the internet without protection.
 - `ROOTED_SMALL_FILE_BYTES`
 - `ROOTED_KEEP_ALL_DAYS`
 - `ROOTED_KEEP_WEEKLY_DAYS`
+- the [sign-in settings](sign-in.md#settings)
 
 ## What a Scan Covers
 

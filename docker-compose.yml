@@ -2,9 +2,11 @@ services:
   rooted:
     build: .
     ports:
-      # Only this machine can connect. There is no sign-in, so before changing this to "3000:3000",
-      # read docs/deployment.md.
+      # Only this machine can connect. To let others in, set a password below and change this to
+      # "3000:3000".
       - "127.0.0.1:3000:3000"
+    # environment:
+    #   ROOTED_PASSWORD: choose-a-long-one
     volumes:
       - rooted-data:/data
       # The folder to look at: change the part before the first colon.

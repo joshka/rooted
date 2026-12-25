@@ -2,6 +2,9 @@
 
 The rooted API is JSON-only and intentionally small.
 
+When [sign-in](sign-in.md) is on, every request below except `GET /health` needs a session cookie, and
+otherwise gets `401`. Requests other than `GET` that a browser sends from another site get `403`.
+
 ## `GET /health`
 
 Returns `{"status":"ok"}` while the server is running.
