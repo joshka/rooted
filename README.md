@@ -78,6 +78,7 @@ those names appearing in the UI means the repo-backed screenshot flow was not th
 - Partial results while a scan is still running
 - Fresh versus stale subtree merging during rescans
 - A treemap showing two levels of folders at once, and a scan history page
+- Size over time for any folder, for 30 days, 90 days or a year
 - Comparison of any two scans via JSON API
 - Single-container Docker deployment with the backend serving built frontend assets
 

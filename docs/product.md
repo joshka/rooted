@@ -20,6 +20,7 @@ Included:
 - persisted snapshots in SQLite
 - one main screen with a two-level treemap, and a scan history page
 - latest-versus-previous comparison
+- size over time for any folder
 - optional sign-in with OpenID Connect or one shared password, where everyone sees the same thing
 - live scan progress and partial results
 

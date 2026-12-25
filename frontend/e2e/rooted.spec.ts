@@ -229,3 +229,43 @@ test('every item in a large folder can be reached', async ({ page }) => {
   await page.keyboard.press('Backspace');
   await expect(tile(page, '10.bin')).toBeVisible();
 });
+
+test('size over time matches the scan each point opens', async ({ page }) => {
+  const alpha = path.resolve(screenshotDir, '..', 'scan-root', 'alpha');
+  await page.goto(`/?${new URLSearchParams({ path: alpha })}`);
+  await expect(currentFolder(page)).toHaveText('alpha');
+  await page.getByRole('button', { name: 'Over time' }).click();
+  await expect(page).toHaveURL(/history=30d/);
+  const history = page.getByRole('region', { name: 'Size over time' });
+  await expect(history.getByRole('img', { name: /^Size over time/ })).toBeVisible();
+
+  // Every listed size is the one shown when that scan is opened.
+  await history.getByText('Show as a table').click();
+  const rows = history.getByRole('row').filter({ has: page.getByRole('button') });
+  const count = await rows.count();
+  expect(count).toBeGreaterThan(1);
+  const sizes = new Set<string>();
+  // The latest is open already, so it comes last.
+  for (let step = 1; step <= count; step += 1) {
+    const index = step % count;
+    const size = await rows.nth(index).getByRole('cell').nth(1).innerText();
+    sizes.add(size);
+    const opened = page.waitForResponse((response) => response.url().includes('/api/tree'));
+    await rows.nth(index).getByRole('button').press('Enter');
+    await opened;
+    await expect(page.locator('.description')).toContainText(size);
+  }
+  expect(sizes.size).toBeGreaterThan(1);
+  await expect(page).not.toHaveURL(/scan_id=/);
+
+  // A click on the chart opens the closest scan, here the oldest.
+  const chart = (await history.locator('svg').boundingBox())!;
+  await page.mouse.click(chart.x + 70, chart.y + chart.height / 2);
+  await expect(page).toHaveURL(/scan_id=\d+/);
+  await expect(page.getByText(/^As it was on /)).toBeVisible();
+
+  await history.getByRole('button', { name: '1 year' }).click();
+  await expect(page).toHaveURL(/history=1y/);
+  await page.getByRole('button', { name: 'Over time' }).click();
+  await expect(history).toHaveCount(0);
+});

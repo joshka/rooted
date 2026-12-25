@@ -156,6 +156,24 @@ export function getChanges(query: TreeQuery): Promise<ChangesResponse> {
   return apiFetch<ChangesResponse>(`/api/changes?${treeParams(query)}`);
 }
 
+export const HISTORY_RANGES = ['30d', '90d', '1y'] as const;
+export type HistoryRange = (typeof HISTORY_RANGES)[number];
+
+export interface HistoryPoint {
+  scan_id: number;
+  completed_at: string;
+  /** Null if the path did not exist then. */
+  size_bytes: number | null;
+}
+
+export function getHistory(
+  rootPath: string,
+  path: string,
+  range: HistoryRange,
+): Promise<{ points: HistoryPoint[] }> {
+  return apiFetch(`/api/history?${new URLSearchParams({ root_path: rootPath, path, range })}`);
+}
+
 function treeParams({ rootPath, path, scanId, compareScanId, from }: TreeQuery): URLSearchParams {
   const params = new URLSearchParams();
   if (rootPath) params.set('root_path', rootPath);

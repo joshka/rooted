@@ -128,6 +128,15 @@ when a scan was due, it runs at startup when that was less than an hour ago.
 
 `ROOTED_SCAN_INTERVAL_SECONDS` still works for one more release, with a warning.
 
+## How Long Scans Are Kept
+
+Every scan is kept for 30 days, then the first of each week for a year. `ROOTED_KEEP_ALL_DAYS` and
+`ROOTED_KEEP_WEEKLY_DAYS` change that. The latest scan is always kept.
+
+Clearing old scans costs detail, not accuracy. In a chart of a folder's size over time, the last 30
+days have a point for every scan and anything older has one a week. The points that remain show the
+same sizes as before, but a file that came and went between two of them no longer shows.
+
 ## Scan Speed
 
 There are two speeds, and both find the same things:

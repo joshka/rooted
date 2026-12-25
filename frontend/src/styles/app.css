@@ -4,6 +4,7 @@
   --text: light-dark(#16181d, #f2f3f5);
   --quiet: light-dark(#585d68, #a9aebb);
   --line: light-dark(#d9dce2, #343842);
+  --chart: light-dark(#3f6eb5, #6d9be0);
   --problem: light-dark(#a3271f, #ff9d94);
   background: var(--page);
   color: var(--text);
@@ -328,6 +329,76 @@ button {
 .change-list td button {
   text-align: left;
   text-decoration: underline;
+}
+
+/* Size over time */
+
+.size-history {
+  flex: none;
+  max-height: 45dvh;
+  overflow: auto;
+}
+
+.size-history .switch {
+  float: left;
+  margin-right: 16px;
+}
+
+.chart-readout {
+  padding: 5px 0;
+  color: var(--quiet);
+}
+
+.chart-readout b {
+  color: var(--text);
+}
+
+.size-chart {
+  display: block;
+  clear: both;
+  width: 100%;
+  margin-top: 8px;
+  cursor: pointer;
+}
+
+.size-chart .axis line {
+  stroke: var(--line);
+}
+
+.size-chart text {
+  fill: var(--quiet);
+  font-size: 12px;
+}
+
+.size-chart .line {
+  fill: none;
+  stroke: var(--chart);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.size-chart .dot {
+  fill: var(--chart);
+  stroke: var(--page);
+  stroke-width: 2;
+}
+
+.size-chart .crosshair {
+  stroke: var(--quiet);
+}
+
+.size-history summary {
+  padding: 4px 0;
+  color: var(--quiet);
+  cursor: pointer;
+}
+
+.size-history td button {
+  text-decoration: underline;
+}
+
+.top-bar-actions button[aria-pressed='true']:not(.switch *) {
+  border-color: currentColor;
 }
 
 /* Scan history */
