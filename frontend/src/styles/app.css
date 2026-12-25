@@ -497,6 +497,23 @@ button {
   color: var(--quiet);
 }
 
+.panel h3 {
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+
+.panel-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 8px;
+}
+
+.panel-command small {
+  color: var(--quiet);
+}
+
 /* Scan history */
 
 .table-scroll {

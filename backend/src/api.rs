@@ -17,7 +17,9 @@ use crate::capacity;
 use crate::config::Root;
 use crate::db::search::Search;
 use crate::domain::RunScanRequest;
-use crate::domain::{ChangesResponse, HistoryResponse, Scan, SearchResponse, TreeResponse};
+use crate::domain::{
+    ChangesResponse, HistoryResponse, Scan, SearchResponse, SuggestionResponse, TreeResponse,
+};
 use crate::live::{self, StatusReader};
 use crate::scanner::partial;
 use crate::scanner::queue::{Job, Requested};
@@ -370,6 +372,21 @@ pub async fn history(
         .map_err(ApiError::from)?
         .map(Json)
         .ok_or_else(|| ApiError::not_found(format!("no scan has {path}")))
+}
+
+/// Return what the latest scan of a root suggests clearing.
+pub async fn suggestions(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<ScanQuery>,
+) -> Result<Json<SuggestionResponse>, ApiError> {
+    let root_path = state
+        .resolve_root(query.root_path.as_deref())
+        .map_err(ApiError::from)?;
+    let response = state
+        .repository
+        .suggestions(&root_path)
+        .map_err(ApiError::from)?;
+    Ok(Json(response))
 }
 
 /// Search names below a folder, or list its largest files.

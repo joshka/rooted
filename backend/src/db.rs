@@ -30,6 +30,7 @@ pub mod running;
 mod save;
 mod schema;
 pub mod search;
+mod suggestions;
 mod tree;
 pub mod view;
 
@@ -224,16 +225,37 @@ impl Repository {
             let small = self.rules.small_file_bytes;
             let (root, check) = (&scan.root_path, || cancel.check());
             match &scan.partial_path {
-                Some(path) => partial::save_subtree(
-                    &transaction,
-                    scan_id,
-                    root,
-                    Path::new(path),
-                    &found.tree,
-                    small,
-                    check,
-                )?,
-                None => save::save_tree(&transaction, scan_id, root, &found.tree, small, check)?,
+                Some(path) => {
+                    let previous = latest_completed_id(&transaction, root)?;
+                    let before = match previous {
+                        Some(id) => self.saved_view(&transaction, root, id).find(path)?,
+                        None => None,
+                    };
+                    partial::save_subtree(
+                        &transaction,
+                        scan_id,
+                        root,
+                        Path::new(path),
+                        &found.tree,
+                        small,
+                        check,
+                    )?;
+                    if let Some(previous) = previous {
+                        let before = before.map_or(0, |folder| folder.node.size_bytes);
+                        suggestions::save_rescan(
+                            &transaction,
+                            scan_id,
+                            previous,
+                            path,
+                            &found.tree,
+                            before,
+                        )?;
+                    }
+                }
+                None => {
+                    save::save_tree(&transaction, scan_id, root, &found.tree, small, check)?;
+                    suggestions::save(&transaction, scan_id, root, &found.tree)?;
+                }
             }
             finish(&transaction, scan_id, ScanStatus::Completed, None)?;
             cancel.finish(|| transaction.commit().context("save the scan"))?;

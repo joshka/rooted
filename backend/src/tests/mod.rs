@@ -22,4 +22,5 @@ mod scanner_walk;
 mod scheduler;
 mod search;
 mod storage;
+mod suggestions;
 mod tree;
