@@ -3,6 +3,7 @@
 //! This is the authorization code flow with PKCE. The `openidconnect` crate checks the ID token's
 //! signature, issuer, audience, expiry and nonce. This module checks `state` and the allowed people.
 
+use std::pin::Pin;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
@@ -18,10 +19,11 @@ use openidconnect::core::{
 };
 use openidconnect::url::Url;
 use openidconnect::{
-    AdditionalClaims, AuthType, AuthorizationCode, Client, ClientId, ClientSecret, CsrfToken,
-    EmptyExtraTokenFields, EndpointMaybeSet, EndpointNotSet, EndpointSet, IdTokenFields, IssuerUrl,
-    Nonce, OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope,
-    StandardErrorResponse, StandardTokenResponse, TokenResponse, UserInfoClaims,
+    AdditionalClaims, AsyncHttpClient, AuthType, AuthorizationCode, Client, ClientId, ClientSecret,
+    CsrfToken, EmptyExtraTokenFields, EndpointMaybeSet, EndpointNotSet, EndpointSet, HttpRequest,
+    HttpResponse, IdTokenFields, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge,
+    PkceCodeVerifier, RedirectUrl, Scope, StandardErrorResponse, StandardTokenResponse,
+    TokenResponse, UserInfoClaims,
 };
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
@@ -78,6 +80,28 @@ type ProviderClient = Client<
     EndpointMaybeSet,
 >;
 
+/// Makes `openidconnect`'s requests with rooted's own version of reqwest.
+///
+/// The crate can use reqwest by itself, but only the version it was built for. That would be a second
+/// copy, and without HTTPS unless its features are turned on as well.
+struct ProviderHttp(reqwest::Client);
+
+impl<'c> AsyncHttpClient<'c> for ProviderHttp {
+    type Error = reqwest::Error;
+    type Future = Pin<Box<dyn Future<Output = reqwest::Result<HttpResponse>> + Send + 'c>>;
+
+    fn call(&'c self, request: HttpRequest) -> Self::Future {
+        Box::pin(async move {
+            let answer = self.0.execute(request.try_into()?).await?;
+            let mut response = HttpResponse::default();
+            *response.status_mut() = answer.status();
+            *response.headers_mut() = answer.headers().clone();
+            *response.body_mut() = answer.bytes().await?.into();
+            Ok(response)
+        })
+    }
+}
+
 /// What has to be remembered while someone is away at the provider, in an encrypted cookie.
 #[derive(Serialize, Deserialize)]
 struct Flow {
@@ -119,7 +143,7 @@ pub struct Oidc {
     /// Whether people reach rooted over HTTPS.
     pub secure: bool,
     flow_key: Key,
-    http: openidconnect::reqwest::Client,
+    http: ProviderHttp,
     metadata: Mutex<Option<(Instant, CoreProviderMetadata)>>,
 }
 
@@ -129,8 +153,8 @@ impl Oidc {
             .join(CALLBACK_PATH)
             .context("build redirect URL")?;
         // Following redirects would let a provider point rooted at other machines on the network.
-        let http = openidconnect::reqwest::ClientBuilder::new()
-            .redirect(openidconnect::reqwest::redirect::Policy::none())
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(PROVIDER_TIMEOUT)
             .build()
             .context("set up the HTTP client")?;
@@ -140,7 +164,7 @@ impl Oidc {
             secure: public_url.scheme() == "https",
             settings,
             flow_key,
-            http,
+            http: ProviderHttp(http),
             metadata: Mutex::new(None),
         })
     }

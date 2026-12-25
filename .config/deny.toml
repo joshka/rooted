@@ -10,6 +10,10 @@ ignore = [
 [licenses]
 # Permissive licenses that something needs.
 allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0", "Zlib"]
+exceptions = [
+    # Mozilla's list of certificate authorities, which rooted only gets on Android.
+    { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+]
 
 [bans]
 multiple-versions = "allow"
