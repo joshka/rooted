@@ -1,7 +1,7 @@
 # Publishes a release when a `v*` tag is pushed. See docs/release.md.
 #
-# It uses the Docker and GitHub command line tools that the runners already have, so no third-party
-# action runs with permission to publish.
+# It uses the Docker and GitHub command line tools that the runners already have, and only GitHub's
+# own actions, so nothing from a third party runs with permission to publish.
 name: Release
 
 on:
@@ -80,7 +80,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      attestations: write
       contents: write
+      id-token: write
       packages: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -91,13 +93,24 @@ jobs:
           persist-credentials: false
       # A version such as 1.0.0-rc.1 is a prerelease, which `latest` should not point at.
       - name: Publish the image for both architectures
+        id: image
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           tags=(--tag "$IMAGE:$VERSION")
           case "$VERSION" in *-*) ;; *) tags+=(--tag "$IMAGE:latest") ;; esac
           docker buildx imagetools create "${tags[@]}" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{.Manifest.Digest}}')"
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+      # Lets anyone check that this workflow built the image. See docs/release.md.
+      - name: Sign the build provenance
+        uses: actions/attest-build-provenance@v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
       - name: Create the GitHub release
         run: |
+          set -o pipefail
           flags=()
           case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
           scripts/release-notes.sh "$VERSION" \

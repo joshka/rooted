@@ -1,7 +1,7 @@
 # Product
 
-rooted is a personal-use-first, self-hosted filesystem visualizer that avoids the need to SSH into
-a machine just to understand disk usage.
+rooted is a personal-use-first, self-hosted filesystem visualizer that avoids the need to SSH into a
+machine just to understand disk usage.
 
 ## Product Intent
 
@@ -36,9 +36,9 @@ Explicitly excluded:
 ## UX Model for Running Scans
 
 One line under the treemap says what is on screen, such as "Updated 3 hours ago" or "Scanning, 40%".
-While a scan runs, folders it has not reached yet are greyer and show their previous sizes. On a first
-scan the treemap fills in as folders finish. If the last scan failed, the line says so and the last
-good one stays on screen.
+While a scan runs, folders it has not reached yet are greyer and show their previous sizes. On a
+first scan the treemap fills in as folders finish. If the last scan failed, the line says so and the
+last good one stays on screen.
 
 The API gives each item one of four freshness states:
 

@@ -1,7 +1,7 @@
 //! Runs a scan: walks a root, adds up the results, and saves them.
 //!
 //! The work is split by concept:
-//! - [`walk`] reads the disk in parallel and reports what it finds,
+//! - [mod@walk] reads the disk in parallel and reports what it finds,
 //! - [`tree`] adds that up in memory,
 //! - [`mounts`] and [`exclusions`] decide what is left out,
 //! - this module fills the shared [`RunningScan`] and saves it once the walk ends.
@@ -64,7 +64,7 @@ pub fn run_scan(
     run(repository, scan_id, root_path, None, rules, cancel)
 }
 
-/// [`run_scan`] for one folder inside the root, or for all of it if `folder` is `None`.
+/// Scan one folder inside the root, or all of it if `folder` is `None`.
 pub fn run(
     repository: Arc<Repository>,
     scan_id: i64,

@@ -3,8 +3,8 @@
 rooted measures the disk under each root at startup and every 15 minutes after that. It does not
 need a scan. Every measurement is kept for a week, and then one a day for a year.
 
-The figures are those `df` shows for the same path. Inside a container, that is the filesystem of the
-mounted folder.
+The figures are those `df` shows for the same path. Inside a container, that is the filesystem of
+the mounted folder.
 
 ## Why Used Space Differs From the Scanned Size
 

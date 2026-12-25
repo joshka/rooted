@@ -8,36 +8,56 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+# The jobs run mise tasks, so `mise run <task>` does the same on your machine.
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.6.2
+      - uses: Swatinem/rust-cache@v2.9.3
+      - run: mise run --jobs 1 lint
+
   test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXTEST_PROFILE: ci
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.6.2
+        with:
+          install_args: rust github:nextest-rs/nextest
+      - uses: Swatinem/rust-cache@v2.9.3
+      - run: mise run test
+
+  frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@v2.91.1
+      - uses: jdx/mise-action@v5.6.2
         with:
-          tool: just
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version: 26
-      - name: Rust fmt
-        run: just backend-fmt-check
-      - name: Frontend install
-        run: just frontend-install
-      - name: Rust test
-        run: just backend-test
-      - name: Frontend test
-        run: just frontend-test
-      - name: Playwright browser install
-        timeout-minutes: 5
-        run: just frontend-playwright-install
-      - name: Frontend e2e
-        run: just frontend-e2e
-      - name: Frontend build
-        run: just frontend-build
+          install_args: rust node
+      - uses: Swatinem/rust-cache@v2.9.3
+      - run: mise run install
+      - run: mise run frontend:audit
+      - run: mise run frontend:test
+      - run: mise run frontend:e2e
 
   # Builds the container image and runs a scan with it, without publishing it.
   image:
@@ -53,11 +73,31 @@ jobs:
       - run: docker build --tag rooted:ci .
       - run: scripts/smoke-image.sh rooted:ci
 
+  codeql:
+    strategy:
+      matrix:
+        language: [rust, javascript-typescript, actions]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4.39.6
+
   # Checks that .github/workflows/actions.lock matches the workflows. To add or bump an action, or
   # fix a failure here, see docs/github-actions.md.
   lockfile:
     name: actions lockfile
     runs-on: ubuntu-slim
+    timeout-minutes: 5
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -67,10 +107,12 @@ jobs:
       - run: gh extension install github/gh-actions-lock --pin v0.5.1
       - run: gh actions-lock --verify
 
-  # Passes only if every job above did. Require this one check to make them all block merging.
+  # Passes only if every job above did. Branch rules require this one check, and auto-merge waits
+  # for it, so a new job must be added to `needs`.
   required:
     runs-on: ubuntu-slim
-    needs: [test, image, lockfile]
+    timeout-minutes: 5
+    needs: [lint, test, frontend, image, codeql, lockfile]
     if: ${{ always() }}
     permissions: {}
     steps:

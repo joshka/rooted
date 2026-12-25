@@ -145,7 +145,7 @@ impl Repository {
         self.start_partial_scan(root_path, None, label)
     }
 
-    /// [`Self::start_scan`] for a rescan of one folder, or a full scan if `partial_path` is `None`.
+    /// Start a rescan of one folder, or a full scan if `partial_path` is `None`.
     pub fn start_partial_scan(
         &self,
         root_path: &str,

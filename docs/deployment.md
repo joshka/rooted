@@ -29,17 +29,17 @@ capabilities, and it cannot gain any.
 
 There are two ways to run it:
 
-- **As a normal user**, which is the default. The container runs as user and group 1000 and sees what
-  that user can read. The page lists the folders it cannot read, and marks the sizes that leave them
-  out. Set `user: "1001:1001"` to run as someone else.
+- **As a normal user**, which is the default. The container runs as user and group 1000 and sees
+  what that user can read. The page lists the folders it cannot read, and marks the sizes that leave
+  them out. Set `user: "1001:1001"` to run as someone else.
 - **As root, with the scanned folder mounted read-only.** This sees everything. Uncomment `user` and
   `cap_add` in the Compose file. Root in the container normally has a dozen or so capabilities. This
-  leaves only `DAC_OVERRIDE`, which skips file permission checks. The `:ro` on the volume still stops
-  it from changing anything there.
+  leaves only `DAC_OVERRIDE`, which skips file permission checks. The `:ro` on the volume still
+  stops it from changing anything there.
 
-The `/data` volume has to be writable by whichever user you choose. A new named volume already is for
-user 1000 and for root. For any other user, for a folder of your own, or to go back from root to a
-normal user, change its owner first:
+The `/data` volume has to be writable by whichever user you choose. A new named volume already is
+for user 1000 and for root. For any other user, for a folder of your own, or to go back from root to
+a normal user, change its owner first:
 
 ```sh
 docker compose run --rm --user 0:0 --cap-add CHOWN --cap-add DAC_OVERRIDE rooted \
@@ -57,11 +57,11 @@ without signing in.
 Sign-in is off by default. Before letting other machines connect, do one of these:
 
 - set `ROOTED_PASSWORD`, or connect an OpenID Connect provider. See [Sign-in](sign-in.md).
-- put rooted behind a reverse proxy that handles login, and do not publish rooted's own port. See the
-  [reverse proxy examples](reverse-proxy.md) for Caddy, Traefik and Nginx.
+- put rooted behind a reverse proxy that handles login, and do not publish rooted's own port. See
+  the [reverse proxy examples](reverse-proxy.md) for Caddy, Traefik and Nginx.
 
-Use HTTPS if people connect from outside your home network, since a password or session sent over plain
-HTTP can be read on the way. A reverse proxy such as Caddy can provide it.
+Use HTTPS if people connect from outside your home network, since a password or session sent over
+plain HTTP can be read on the way. A reverse proxy such as Caddy can provide it.
 
 A proxy has to pass on the original `Host` header. Caddy and Traefik do by default. Nginx needs
 `proxy_set_header Host $http_host;`. rooted compares it with the page's address to refuse changes
@@ -87,11 +87,12 @@ requested by other sites, whether or not sign-in is on.
 
 ## What a Scan Covers
 
-A scan stays on the filesystem that its root is on. If `/home` is a separate disk, scanning `/` shows
-it as an empty folder. To include other disks, either:
+A scan stays on the filesystem that its root is on. If `/home` is a separate disk, scanning `/`
+shows it as an empty folder. To include other disks, either:
 
 - add each one to `ROOTED_SCAN_ROOTS`, such as `/scan,/scan/home`, to see them separately, or
-- set `ROOTED_CROSS_FILESYSTEMS=true` to count them all under one root. This includes network shares.
+- set `ROOTED_CROSS_FILESYSTEMS=true` to count them all under one root. This includes network
+  shares.
 
 Btrfs subvolumes on the same disk are always included. ZFS datasets are separate filesystems.
 
@@ -111,8 +112,8 @@ Nothing below one of these is reached either. A USB disk at `/run/media/ann/disk
 - A pattern with a slash matches the path from the scan root, such as `/var/cache` or
   `home/*/.cache`. Use `**` to match any number of folders.
 
-It defaults to the usual snapshot folders, `.snapshot,.snapshots,#snapshot,.zfs`. Setting it replaces
-that list, so repeat those names if you still want them left out.
+It defaults to the usual snapshot folders, `.snapshot,.snapshots,#snapshot,.zfs`. Setting it
+replaces that list, so repeat those names if you still want them left out.
 
 ## Scheduled Scans
 
@@ -142,9 +143,9 @@ same sizes as before, but a file that came and went between two of them no longe
 There are two speeds, and both find the same things:
 
 - `normal` reads with several threads and does not pause.
-- `gentle` reads with one thread and rests for about as long as it worked, so it slows down by itself
-  when the disk is busy. It takes at least twice as long as one thread working flat out. On Linux it
-  also runs at low CPU and disk priority, though some I/O schedulers ignore disk priority.
+- `gentle` reads with one thread and rests for about as long as it worked, so it slows down by
+  itself when the disk is busy. It takes at least twice as long as one thread working flat out. On
+  Linux it also runs at low CPU and disk priority, though some I/O schedulers ignore disk priority.
 
 Scheduled scans are `gentle` and manual ones `normal`. Change this with `ROOTED_SCHEDULED_SPEED` and
 `ROOTED_MANUAL_SPEED`, or `scheduled_speed` and `manual_speed` for one root in the config file.
@@ -153,8 +154,8 @@ The effect of either speed on another program reading the same spinning disk has
 
 ## Config File
 
-To name roots or give each one its own rules, set `ROOTED_CONFIG` to the path of a TOML file with one
-`[[root]]` section per folder:
+To name roots or give each one its own rules, set `ROOTED_CONFIG` to the path of a TOML file with
+one `[[root]]` section per folder:
 
 ```toml
 [[root]]
@@ -189,8 +190,8 @@ with a message naming the line.
 
 The `id` is what ties a root to its history. Change its `path`, for example after mounting the disk
 somewhere else, and the history moves with it at the next start. It is not moved onto a path that
-already has history of its own. With `ROOTED_SCAN_ROOTS` the path is the ID, so a changed path starts
-a new history.
+already has history of its own. With `ROOTED_SCAN_ROOTS` the path is the ID, so a changed path
+starts a new history.
 
 With either method, a root may not be inside another root that would also count it. A separate disk
 mounted inside a root is fine unless the outer root crosses filesystems. A root that is missing at
@@ -198,5 +199,5 @@ startup is logged and kept, and the other roots work as usual.
 
 ## Notes for Networked Devices
 
-If the machine being inspected is itself the container host, mount the target path read-only. If
-you need to inspect a mounted network filesystem, ensure the container can see the same mount path.
+If the machine being inspected is itself the container host, mount the target path read-only. If you
+need to inspect a mounted network filesystem, ensure the container can see the same mount path.

@@ -1,0 +1,20 @@
+# Configuration for https://github.com/EmbarkStudios/cargo-deny
+
+[advisories]
+yanked = "deny"
+ignore = [
+    { id = "RUSTSEC-2023-0071", reason = "rsa leaks private keys through timing. rooted holds none: openidconnect only checks signatures with a provider's public key. openidconnect 4 needs rsa 0.9." },
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known bug. Moving to jiff is tracked separately." },
+    { id = "RUSTSEC-2026-0555", reason = "chrono-tz is unmaintained along with chrono." },
+]
+
+[licenses]
+# Permissive licenses that something needs.
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0", "Zlib"]
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-git = "deny"
+unknown-registry = "deny"
