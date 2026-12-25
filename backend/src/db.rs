@@ -5,6 +5,7 @@
 //! - [`save`] stores a finished scan as the changes since the previous one,
 //! - [`items`] reads files and folders back as they were at any scan,
 //! - [`disk_samples`] keeps how full each disk has been,
+//! - `figures` reads what metrics report about a root,
 //! - [`view`] combines the running and saved scans into what a root looks like,
 //! - [`changes`] names what grew or shrank between two scans,
 //! - [`history`] follows the size of one path over time,
@@ -17,6 +18,7 @@
 
 mod changes;
 pub mod disk_samples;
+mod figures;
 pub mod history;
 mod items;
 pub mod retention;
