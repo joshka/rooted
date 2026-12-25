@@ -36,6 +36,7 @@ All notable changes to this project will be documented in this file.
   renamed, from `rooted.db` to `rooted.old.db`, and can be deleted when you no longer need it.
 - Add `GET /api/tree`, which returns two levels of a folder at once and can compare two scans.
 - Add `GET /api/changes`, which names the files and folders responsible for growth between two scans.
+- Add `GET /api/history`, which returns the size of any folder over time.
 - Store only what changed since the last scan, which makes the database many times smaller. Files
   below 1 MiB are stored as one figure per folder, configurable with `ROOTED_SMALL_FILE_BYTES`.
 - Remove old scans: all are kept for 30 days, then one a week for a year. Change this with

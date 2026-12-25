@@ -5,6 +5,7 @@ mod changes;
 mod config;
 mod diff;
 mod disk;
+mod history;
 mod live;
 mod progress;
 mod retention;

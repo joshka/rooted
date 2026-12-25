@@ -277,6 +277,24 @@ pub struct Change {
     pub previous_size_bytes: u64,
 }
 
+/// Response payload for the size of a path over time.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HistoryResponse {
+    pub root_path: String,
+    pub path: String,
+    /// Oldest first.
+    pub points: Vec<HistoryPoint>,
+}
+
+/// The size of a path at one scan.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct HistoryPoint {
+    pub scan_id: i64,
+    pub completed_at: DateTime<Utc>,
+    /// `None` if it did not exist then.
+    pub size_bytes: Option<u64>,
+}
+
 /// Scan progress endpoint payload.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProgressResponse {

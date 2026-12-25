@@ -94,15 +94,15 @@ impl View<'_> {
 
     /// Find a file or folder by its full path. Small files are not found.
     pub fn find(&self, path: &str) -> rusqlite::Result<Option<ViewNode>> {
-        let Ok(relative) = Path::new(path).strip_prefix(self.root_path) else {
+        let Some(names) = names_below(self.root_path, path) else {
             return Ok(None);
         };
         let mut node = self.root()?;
-        for component in relative.components() {
-            let (Some(parent), Component::Normal(name)) = (node, component) else {
+        for name in names {
+            let Some(parent) = node else {
                 return Ok(None);
             };
-            node = self.child(&parent, &name.to_string_lossy())?;
+            node = self.child(&parent, &name)?;
         }
         Ok(node)
     }
@@ -339,6 +339,16 @@ fn path_node(
 fn join(folder: &str, name: &str) -> String {
     let separator = if folder.ends_with('/') { "" } else { "/" };
     format!("{folder}{separator}{name}")
+}
+
+/// The names leading from a root down to a path, or `None` if it is not below the root.
+pub fn names_below(root_path: &str, path: &str) -> Option<Vec<String>> {
+    let relative = Path::new(path).strip_prefix(root_path).ok()?;
+    let names = relative.components().map(|component| match component {
+        Component::Normal(name) => Some(name.to_string_lossy().into_owned()),
+        _ => None,
+    });
+    names.collect()
 }
 
 /// The last part of a path, or all of it for `/`.

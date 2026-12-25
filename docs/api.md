@@ -147,13 +147,33 @@ Returns `scan`, `compare_scan`, the path's `size_bytes` and `previous_size_bytes
 `changes`, largest first, each with its own two sizes. A size of 0 means it did not exist in that
 scan.
 
-Each change names the folder responsible rather than every folder above it. Starting from the path, a
-folder is replaced by its contents while one thing inside accounts for more than half of what changed
-there, or while growth and shrinkage inside largely cancel out. A new or deleted folder is named as a
-whole. Changes never overlap, and a moved folder is one deletion and one addition. They need not add
-up to the total: changes to small files next to a larger change are left out.
+Each change names the folder responsible rather than every folder above it. Starting from the path,
+a folder is replaced by its contents while one thing inside accounts for more than half of what
+changed there, or while growth and shrinkage inside largely cancel out. A new or deleted folder is
+named as a whole. Changes never overlap, and a moved folder is one deletion and one addition. They
+need not add up to the total: changes to small files next to a larger change are left out.
 
 It is a 404 if there is no scan to compare with or the path is in neither.
+
+## `GET /api/history`
+
+Query parameters:
+
+- `root_path` optional configured root
+- `path` optional target path, defaulting to the root
+- `range` `30d` (the default), `90d` or `1y`
+
+Returns `points`, oldest first, each with a `scan_id`, `completed_at` and `size_bytes`. The size is
+the one shown when that scan is opened, and null if the path did not exist then. Only completed scans
+are points, so a missed scan is a longer time between two of them.
+
+There are at most 400 points. When there are more scans, the lowest, the highest and any gap are
+kept from each stretch of time. Scans older than 30 days are thinned out to one a week by default,
+so older parts of the range have less detail, and a spike between two weekly scans is lost. See
+`ROOTED_KEEP_ALL_DAYS` and `ROOTED_KEEP_WEEKLY_DAYS` to keep more.
+
+It is a 404 if no kept scan has the path, which includes files that were always too small to be
+listed.
 
 ## `GET /api/treemap`
 
