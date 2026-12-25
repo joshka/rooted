@@ -36,7 +36,7 @@ pub struct PathQuery {
 
 /// Query parameters for a path that can be compared with another scan.
 #[derive(Debug, Deserialize)]
-pub struct TreeQuery {
+pub struct CompareQuery {
     pub root_path: Option<String>,
     pub scan_id: Option<i64>,
     pub compare_scan_id: Option<i64>,
@@ -197,6 +197,18 @@ pub async fn path_detail(
     Ok(Json(serde_json::json!(payload)))
 }
 
+/// Query parameters for a folder with two levels of children.
+#[derive(Debug, Deserialize)]
+pub struct TreeQuery {
+    pub root_path: Option<String>,
+    pub scan_id: Option<i64>,
+    pub compare_scan_id: Option<i64>,
+    pub path: Option<String>,
+    /// How many of the largest children to skip.
+    #[serde(default)]
+    pub from: usize,
+}
+
 /// Return a folder with two levels of children.
 pub async fn tree(
     State(state): State<Arc<AppState>>,
@@ -208,7 +220,13 @@ pub async fn tree(
     let path = query.path.unwrap_or_else(|| root_path.clone());
     state
         .repository
-        .tree(&root_path, &path, query.scan_id, query.compare_scan_id)
+        .tree(
+            &root_path,
+            &path,
+            query.scan_id,
+            query.compare_scan_id,
+            query.from,
+        )
         .map_err(ApiError::from)?
         .map(Json)
         .ok_or_else(|| ApiError::not_found(format!("{path} was not found in that scan")))
@@ -217,7 +235,7 @@ pub async fn tree(
 /// Return the largest changes between two scans.
 pub async fn changes(
     State(state): State<Arc<AppState>>,
-    Query(query): Query<TreeQuery>,
+    Query(query): Query<CompareQuery>,
 ) -> Result<Json<ChangesResponse>, ApiError> {
     let root_path = state
         .resolve_root(query.root_path.as_deref())

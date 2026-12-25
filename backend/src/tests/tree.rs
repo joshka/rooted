@@ -13,7 +13,7 @@ fn repository() -> (tempfile::TempDir, Repository) {
 }
 
 fn tree(repository: &Repository, path: &str, compare: Option<i64>) -> TreeResponse {
-    let tree = repository.tree("/scan", path, None, compare).unwrap();
+    let tree = repository.tree("/scan", path, None, compare, 0).unwrap();
     let tree = tree.unwrap();
     check_sums(&tree.node, compare.is_some());
     tree
@@ -82,7 +82,7 @@ fn unknown_paths_and_scans_are_not_found_but_a_new_root_is_empty() {
     let empty = tree(&repository, "/scan", None);
     assert!(empty.scan.is_none() && empty.running_scan.is_none());
     assert_eq!(empty.node.size_bytes, 0);
-    let find = |path, scan, compare| repository.tree("/scan", path, scan, compare).unwrap();
+    let find = |path, scan, compare| repository.tree("/scan", path, scan, compare, 0).unwrap();
     assert!(find("/scan/a", None, None).is_none());
 
     let id = scan(&repository, &disk(&[("a/x", LISTED)]));
@@ -143,10 +143,53 @@ fn comparing_shows_previous_sizes_in_either_order() {
     let new = tree(&repository, "/scan/new", Some(first));
     assert_eq!(new.node.previous_size_bytes, Some(0));
 
-    let back = repository.tree("/scan", "/scan", Some(first), Some(second));
+    let back = repository.tree("/scan", "/scan", Some(first), Some(second), 0);
     let back = back.unwrap().unwrap();
     check_sums(&back.node, true);
     assert_eq!(back.node.previous_size_bytes, Some(root.node.size_bytes));
+}
+
+#[test]
+fn every_child_of_a_large_folder_can_be_reached() {
+    let (_temp, repository) = repository();
+    let sized = |extra: u64| {
+        let mut disk = disk(&[("small", 5)]);
+        for folder in 0..100 {
+            disk.insert(format!("{folder}/x"), (folder % 7 + 1 + extra) * LISTED);
+        }
+        disk
+    };
+    let mut before = sized(0);
+    before.insert("deleted".into(), LISTED);
+    let first = scan(&repository, &before);
+    scan(&repository, &sized(2));
+
+    for compare in [None, Some(first)] {
+        let page = |from| {
+            let page = repository.tree("/scan", "/scan", None, compare, from);
+            page.unwrap().unwrap().node
+        };
+        let (mut seen, mut skipped, mut skipped_before) = (Vec::new(), 0, 0);
+        for (from, count) in [(0, 40), (40, 40), (80, 20), (100, 0), (500, 0)] {
+            let node = page(from);
+            assert_eq!(node.children.len(), count);
+            for child in &node.children {
+                assert_eq!(child.children.len(), 1);
+                seen.push(child.name.clone());
+                skipped += child.size_bytes;
+                skipped_before += child.previous_size_bytes.unwrap_or(0);
+            }
+            // The rest is only what comes after this page.
+            let other = node.other.unwrap();
+            assert_eq!(other.count, 101 - seen.len() as u64);
+            assert_eq!(skipped + other.size_bytes, node.size_bytes);
+            let rest_before = other.previous_size_bytes.map(|rest| rest + skipped_before);
+            assert_eq!(rest_before, node.previous_size_bytes);
+        }
+        seen.sort();
+        seen.dedup();
+        assert_eq!(seen.len(), 100);
+    }
 }
 
 /// Time opening folders in a scan of a million entries. See `docs/development.md`.
