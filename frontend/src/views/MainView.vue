@@ -47,7 +47,10 @@ watch(status, (after, before) => {
   announced.value = announcement(before, after) ?? announced.value;
   // Old scans do not change, so there is nothing to refresh.
   if (!after || !tree.value || scanId.value) return;
-  const isOutdated = tree.value.running_scan || tree.value.scan?.id !== after.completed_scan?.id;
+  const isOutdated =
+    tree.value.running_scan ||
+    tree.value.scan?.id !== after.completed_scan?.id ||
+    before?.last_rescan?.id !== after.last_rescan?.id;
   if (after.running_scan || isOutdated) refresh();
 });
 
@@ -138,7 +141,11 @@ watchEffect(() => {
         />
         <RouterLink v-if="scanId" :to="{ query: { ...route.query, scan_id: undefined } }">Latest</RouterLink>
         <RouterLink to="/scans">Scans</RouterLink>
-        <ScanButton :status="status" @error="scanError = $event" />
+        <ScanButton
+          :status="status"
+          :folder="tree && !isRoot && !scanId ? tree.path : undefined"
+          @error="scanError = $event"
+        />
         <SignOutButton />
       </div>
     </header>

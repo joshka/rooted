@@ -12,6 +12,7 @@ function scan(id: number, completed: string, status: Scan['status'] = 'completed
     status,
     label: null,
     previous_scan_id: null,
+    partial_path: null,
     error_message: null,
   };
 }

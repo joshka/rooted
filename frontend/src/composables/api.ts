@@ -13,6 +13,8 @@ export interface Scan {
   label: string | null;
   previous_scan_id: number | null;
   error_message: string | null;
+  /** The folder read, when this is a rescan of part of the root. */
+  partial_path: string | null;
 }
 
 /** One item in the tree. Only the folder asked for and its direct children list their contents. */
@@ -42,6 +44,8 @@ export interface TreeResponse {
   compare_scan: Scan | null;
   breadcrumbs: Array<{ path: string; name: string }>;
   node: TreeNode;
+  /** Folders that are newer than `scan`, when this shows the present. */
+  rescans: Array<{ path: string; completed_at: string }>;
 }
 
 export interface ScanProgress {
@@ -66,6 +70,8 @@ export interface Status {
   completed_scan: Scan | null;
   /** The newest scan that ended, if it failed or was interrupted. */
   failed_scan: Scan | null;
+  /** The newest rescan of one folder that ended. */
+  last_rescan: Scan | null;
 }
 
 export interface ScanListResponse {
@@ -102,11 +108,11 @@ export function listScans(rootPath?: string): Promise<ScanListResponse> {
   return apiFetch<ScanListResponse>(`/api/scans?${params.toString()}`);
 }
 
-export async function runScan(rootPath?: string): Promise<RunScanResponse> {
+export async function runScan(rootPath?: string, path?: string): Promise<RunScanResponse> {
   const response = await fetchSignedIn('/api/scans/run', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ root_path: rootPath }),
+    body: JSON.stringify({ root_path: rootPath, path }),
   });
   return readJson<RunScanResponse>(response);
 }
