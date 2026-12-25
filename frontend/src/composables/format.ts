@@ -11,6 +11,16 @@ export function formatBytes(value: number): string {
   return `${scaled.toFixed(unit > 0 && scaled < 9.95 ? 1 : 0)} ${UNITS[unit]}`;
 }
 
+/** A change in size. The sign is always there, so colour is never the only clue. */
+export function formatChange(value: number): string {
+  if (value === 0) return 'no change';
+  return `${value > 0 ? '+' : '−'}${formatBytes(Math.abs(value))}`;
+}
+
+export function formatDate(time: string): string {
+  return new Date(time).toLocaleDateString(undefined, { dateStyle: 'medium' });
+}
+
 const RELATIVE = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
 export function formatAgo(time: string, now = Date.now()): string {

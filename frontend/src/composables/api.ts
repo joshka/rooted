@@ -125,12 +125,37 @@ export interface TreeQuery {
   rootPath?: string;
   path?: string;
   scanId?: string;
+  compareScanId?: string;
 }
 
-export function getTree({ rootPath, path, scanId }: TreeQuery): Promise<TreeResponse> {
+export function getTree(query: TreeQuery): Promise<TreeResponse> {
+  return apiFetch<TreeResponse>(`/api/tree?${treeParams(query)}`);
+}
+
+/** The biggest changes, naming the folders responsible rather than everything above them. */
+export interface ChangesResponse {
+  scan: Scan;
+  compare_scan: Scan;
+  size_bytes: number;
+  previous_size_bytes: number;
+  changes: Array<{
+    path: string;
+    name: string;
+    entry_type: EntryType;
+    size_bytes: number;
+    previous_size_bytes: number;
+  }>;
+}
+
+export function getChanges(query: TreeQuery): Promise<ChangesResponse> {
+  return apiFetch<ChangesResponse>(`/api/changes?${treeParams(query)}`);
+}
+
+function treeParams({ rootPath, path, scanId, compareScanId }: TreeQuery): URLSearchParams {
   const params = new URLSearchParams();
   if (rootPath) params.set('root_path', rootPath);
   if (path) params.set('path', path);
   if (scanId) params.set('scan_id', scanId);
-  return apiFetch<TreeResponse>(`/api/tree?${params.toString()}`);
+  if (compareScanId) params.set('compare_scan_id', compareScanId);
+  return params;
 }

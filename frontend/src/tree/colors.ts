@@ -39,6 +39,19 @@ function shade(tone: number, isWaiting: boolean): Tone {
   return { hue, saturation: saturation * 0.45, lightness: Math.min(lightness, 43) };
 }
 
+/** In the Growth view: orange for growth, green for shrinkage, grey for little or no change. */
+export function changeColor(change: number, folderSize: number): string {
+  // A change of 3% of the folder on screen gets the strongest colour.
+  const strength = Math.min(1, Math.abs(change) / Math.max(1, folderSize * 0.03));
+  if (strength < 0.12) return UNCHANGED_COLOR;
+  return change > 0
+    ? hsl(28 - strength * 8, 30 + strength * 28, 35 + strength * 7)
+    : hsl(168, 28 + strength * 16, 31 + strength * 2);
+}
+
+const UNCHANGED_COLOR = hsl(225, 8, 33);
+export const CHANGE_FOLDER_COLOR = hsl(225, 9, 22);
+
 function hsl(hue: number, saturation: number, lightness: number): string {
   return `hsl(${hue} ${saturation}% ${lightness}%)`;
 }

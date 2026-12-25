@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
+import ChangeList from '../components/ChangeList.vue';
+import CompareControls from '../components/CompareControls.vue';
 import DescriptionLine from '../components/DescriptionLine.vue';
 import FolderPath from '../components/FolderPath.vue';
 import RootSelector from '../components/RootSelector.vue';
@@ -13,6 +15,7 @@ import { announcement } from '../composables/statusText';
 import { useStatus } from '../composables/useStatus';
 import { useTree } from '../composables/useTree';
 import type { Box, Target } from '../tree/layout';
+import { paintByChange, paintByFolder } from '../tree/paint';
 
 const route = useRoute();
 const router = useRouter();
@@ -24,11 +27,18 @@ function inAddress(name: string): string | undefined {
 }
 
 const scanId = computed(() => inAddress('scan_id'));
-const { tree, error, refresh, toneOf } = useTree(() => ({
+const query = computed(() => ({
   rootPath: inAddress('root_path'),
   path: inAddress('path'),
   scanId: scanId.value,
+  compareScanId: inAddress('compare_scan_id'),
 }));
+const { tree, error, refresh, toneOf } = useTree(() => query.value);
+const paint = computed(() => {
+  const shown = tree.value;
+  if (shown?.compare_scan) return paintByChange(shown.node.size_bytes);
+  return paintByFolder((path) => toneOf(shown?.root_path ?? '', path));
+});
 
 const status = useStatus(() => tree.value?.root_path);
 const announced = ref('');
@@ -61,9 +71,14 @@ function open(target: Target) {
       root_path,
       path: target.path === root_path ? undefined : target.path,
       scan_id: scanId.value,
+      compare_scan_id: inAddress('compare_scan_id'),
       from: target.from || undefined,
     },
   });
+}
+
+function compareWith(id: number | null) {
+  router.push({ query: { ...route.query, compare_scan_id: id ?? undefined } });
 }
 
 function openRoot(rootPath: string) {
@@ -103,6 +118,12 @@ watchEffect(() => {
         @open="open({ path: $event, from: 0 })"
       />
       <div class="top-bar-actions">
+        <CompareControls
+          v-if="tree?.scan"
+          :shown="tree.scan"
+          :compared-with="tree.compare_scan"
+          @change="compareWith"
+        />
         <RootSelector
           v-if="tree && roots.length > 1"
           :roots="roots"
@@ -125,7 +146,7 @@ watchEffect(() => {
       <TreeMap
         :node="tree.node"
         :from="from"
-        :tone-of="(path) => toneOf(tree!.root_path, path)"
+        :paint="paint"
         :is-live="!!status?.running_scan && !scanId"
         @open="open"
         @describe="described = $event"
@@ -135,6 +156,13 @@ watchEffect(() => {
         </template>
       </TreeMap>
       <DescriptionLine :tree="tree" :status="status" :box="described" :is-old-scan="!!scanId" />
+      <ChangeList
+        v-if="tree.compare_scan"
+        :key="tree.scan?.id"
+        :query="query"
+        :folder="tree.path"
+        @open="open({ path: $event, from: 0 })"
+      />
     </template>
     <p v-else class="loading">Loading…</p>
     <p class="visually-hidden" role="status">{{ announced }}</p>

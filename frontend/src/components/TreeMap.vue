@@ -5,6 +5,7 @@ import type { TreeNode } from '../composables/api';
 import { formatBytes } from '../composables/format';
 import type { Box, Rect, Target } from '../tree/layout';
 import { boxAt, layoutTree } from '../tree/layout';
+import type { Paint } from '../tree/paint';
 import { contains } from '../tree/path';
 import TreeLayer from './TreeLayer.vue';
 
@@ -12,7 +13,7 @@ const props = defineProps<{
   node: TreeNode;
   /** Leave out this many of the largest items, to show the ones folded away. */
   from: number;
-  toneOf: (path: string) => number;
+  paint: Paint;
   /** Whether sizes are changing, in which case tiles glide to their new places. */
   isLive: boolean;
 }>();
@@ -140,7 +141,7 @@ function leave(layer: Element, done: () => void) {
       <TreeLayer
         :key="layerKey"
         :boxes="boxes"
-        :tone-of="toneOf"
+        :paint="paint"
         @open="emit('open', $event)"
         @describe="emit('describe', $event)"
       />

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { TONE_COUNT, folderColor, tileColor } from './colors';
+import { CHANGE_FOLDER_COLOR, TONE_COUNT, changeColor, folderColor, tileColor } from './colors';
 
 function contrastWithWhite(color: string): number {
   const [hue, saturation, lightness] = color.match(/[\d.]+/g)!.map(Number);
@@ -23,5 +23,12 @@ test('white text meets WCAG AA on every tile and folder colour', () => {
         expect(contrastWithWhite(color), color).toBeGreaterThanOrEqual(4.5);
       }
     }
+  }
+});
+
+test('white text meets WCAG AA on every growth colour', () => {
+  expect(contrastWithWhite(CHANGE_FOLDER_COLOR)).toBeGreaterThanOrEqual(4.5);
+  for (let change = -40; change <= 40; change += 1) {
+    expect(contrastWithWhite(changeColor(change, 1000)), `${change}`).toBeGreaterThanOrEqual(4.5);
   }
 });
