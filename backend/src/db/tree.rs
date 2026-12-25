@@ -15,6 +15,8 @@ const LIMITS: &[usize] = &[40, 20];
 impl Repository {
     /// Build the treemap for a path, optionally with sizes from another scan of the same root.
     ///
+    /// `from` skips that many of the path's largest children, and leaves them out of `other` too.
+    ///
     /// Returns `None` if there is no such path or scan. A root that has not been scanned yet is
     /// shown as empty.
     pub fn tree(
@@ -23,6 +25,7 @@ impl Repository {
         path: &str,
         scan_id: Option<i64>,
         compare_scan_id: Option<i64>,
+        from: usize,
     ) -> anyhow::Result<Option<TreeResponse>> {
         self.view(root_path, scan_id, |effective_scan, view| {
             let (scan, running_scan) = match effective_scan.current_scan {
@@ -55,9 +58,9 @@ impl Repository {
                         view: compare_view,
                         node: compare_view.find(path)?,
                     };
-                    tree_node(view, node, Some(before), LIMITS)?
+                    tree_node(view, node, Some(before), from, LIMITS)?
                 }
-                (Some(node), None) => tree_node(view, node, None, LIMITS)?,
+                (Some(node), None) => tree_node(view, node, None, from, LIMITS)?,
                 (None, _) if path == root_path => empty_root(root_path),
                 (None, _) => return Ok(None),
             };
@@ -81,10 +84,13 @@ struct Before<'a> {
 }
 
 /// Describe a node and, for each limit given, one more level of children.
+///
+/// `from` skips the node's largest children, but none of theirs.
 fn tree_node(
     view: &View<'_>,
     node: ViewNode,
     before: Option<Before<'_>>,
+    from: usize,
     limits: &[usize],
 ) -> anyhow::Result<TreeNode> {
     let previous_size = |before: &Before<'_>| before.node.as_ref().map_or(0, size);
@@ -114,6 +120,8 @@ fn tree_node(
         let previous = nodes_before.get(&child.node.name).map_or(0, size);
         (Reverse(size(child).max(previous)), child.node.name.clone())
     });
+    let mut skipped = listed;
+    let mut listed = skipped.split_off(skipped.len().min(from));
     let folded = listed.split_off(listed.len().min(*limit));
 
     let mut other = OtherNodes {
@@ -121,12 +129,17 @@ fn tree_node(
         size_bytes: contents.small_files.size_bytes + folded.iter().map(size).sum::<u64>(),
         previous_size_bytes: tree.previous_size_bytes,
     };
+    if let Some(rest) = &mut other.previous_size_bytes {
+        let before = skipped.iter();
+        let before = before.filter_map(|child| nodes_before.get(&child.node.name));
+        *rest -= before.map(size).sum::<u64>();
+    }
     for child in listed {
         let before = before.as_ref().map(|before| Before {
             view: before.view,
             node: nodes_before.remove(&child.node.name),
         });
-        let child = tree_node(view, child, before, limits)?;
+        let child = tree_node(view, child, before, 0, limits)?;
         // Whatever the listed children did not have was in the rest, or has been deleted.
         if let (Some(rest), Some(child)) =
             (&mut other.previous_size_bytes, child.previous_size_bytes)

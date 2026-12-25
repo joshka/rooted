@@ -123,12 +123,14 @@ Query parameters:
 - `path` optional target path, defaulting to the root
 - `scan_id` optional specific scan, defaulting to the present
 - `compare_scan_id` optional completed scan of the same root, before or after the one shown
+- `from` optional number of the largest children to skip, to list the ones after them
 
 Returns a folder with two levels of children in `node`:
 
 - `children` holds the largest, up to 40 and then 20 for each of those.
 - `other` covers the rest as one `count` and size, including files too small to be listed. It is null
-  if there is nothing else. `children` and `other` add up to the folder.
+  if there is nothing else. `children` and `other` add up to the folder, unless `from` skipped some.
+  Skipped children are in neither.
 - `previous_size_bytes` is the size in the compared scan, or 0 for something that did not exist then.
   It is null when not comparing. Deleted items count towards the previous size of `other`.
 
