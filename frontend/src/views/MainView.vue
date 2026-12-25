@@ -7,6 +7,7 @@ import CompareControls from '../components/CompareControls.vue';
 import CleanupPanel from '../components/CleanupPanel.vue';
 import DescriptionLine from '../components/DescriptionLine.vue';
 import FolderPath from '../components/FolderPath.vue';
+import MoreMenu from '../components/MoreMenu.vue';
 import ScanButton from '../components/ScanButton.vue';
 import SizeHistory from '../components/SizeHistory.vue';
 import SearchPanel from '../components/SearchPanel.vue';
@@ -209,14 +210,16 @@ watchEffect(() => {
           Over time
         </button>
         <button :disabled="!tree" aria-keyshortcuts="/" @click="searching = true">Search</button>
-        <button :disabled="!tree" @click="cleaning = true">Clean up</button>
-        <RouterLink :to="{ path: '/scans', query: { root_path: tree?.root_path } }">Scans</RouterLink>
         <ScanButton
           :status="status"
           :folder="tree && !isRoot && !scanId ? tree.path : undefined"
           @error="scanError = $event"
         />
-        <SignOutButton />
+        <MoreMenu>
+          <button :disabled="!tree" @click="cleaning = true">Clean up</button>
+          <RouterLink :to="{ path: '/scans', query: { root_path: tree?.root_path } }">Scans</RouterLink>
+          <SignOutButton />
+        </MoreMenu>
       </div>
     </header>
 

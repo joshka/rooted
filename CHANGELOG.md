@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Move clean-up, scans and signing out into a "More" menu, so that the top bar fits on tablets and
+  phones, and show which roots share a disk.
 - Say what a scan could not read, grouped by cause, and mark every size that leaves something out.
   Add `GET /api/issues`. A scan now fails if the root itself cannot be read, instead of showing an
   empty disk.

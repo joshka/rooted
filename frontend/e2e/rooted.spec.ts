@@ -31,6 +31,7 @@ test('a first scan fills the treemap @screenshots', async ({ page }) => {
   await expect(page.getByText(/^Updated /)).toBeVisible();
   await screenshot(page, 'treemap');
 
+  await page.getByText('More', { exact: true }).click();
   await page.getByRole('link', { name: 'Scans' }).click();
   await expect(page.getByRole('heading', { name: 'Scan history' })).toBeVisible();
   await screenshot(page, 'scans');
@@ -106,6 +107,7 @@ test('clean-up suggestions open in the treemap', async ({ page }) => {
     await route.fulfill({ response, json: found });
   });
   await page.goto('/');
+  await page.getByText('More', { exact: true }).click();
   await page.getByRole('button', { name: 'Clean up' }).click();
   const panel = page.getByRole('dialog', { name: 'Clean up' });
   await expect(panel.getByRole('button', { name: 'Copy echo clean' })).toBeVisible();
