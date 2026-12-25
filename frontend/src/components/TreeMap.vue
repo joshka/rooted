@@ -11,7 +11,7 @@ import TreeLayer from './TreeLayer.vue';
 
 const props = defineProps<{
   node: TreeNode;
-  /** Leave out this many of the largest items, to show the ones folded away. */
+  /** How many of the largest items `node` leaves out. */
   from: number;
   paint: Paint;
   /** Whether sizes are changing, in which case tiles glide to their new places. */

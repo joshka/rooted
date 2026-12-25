@@ -6,6 +6,7 @@
  * van Wijk: keep adding tiles to a row while their shapes get squarer, then start another row.
  */
 import type { TreeNode } from '../composables/api';
+import { LISTED_AT_ONCE } from '../composables/api';
 import { contains } from './path';
 
 export interface Rect {
@@ -102,22 +103,42 @@ export function squarify(sizes: number[], area: Rect): Rect[] {
   return rects;
 }
 
-type Item = Omit<Box, 'rect' | 'mapRect' | 'index' | 'children'> & { node?: TreeNode };
+type Item = Omit<Box, 'rect' | 'mapRect' | 'index' | 'children'> & {
+  node?: TreeNode;
+  /** The size to draw it at. */
+  weight: number;
+};
 
-/** The items to draw for a folder, with the ones too small to read folded into one. */
+/**
+ * How much room the "more" tile gets, as a size.
+ *
+ * It takes at most a quarter of the area, because its real share could crowd out items that would
+ * otherwise be readable. Its label still says the real size.
+ */
+function moreWeight(size: number, shownSize: number): number {
+  return shownSize > 0 ? Math.min(size, shownSize / 3) : size;
+}
+
+/**
+ * The items to draw for a folder, with the ones too small to read folded into one.
+ *
+ * `from` is how many larger items `node.children` already leaves out.
+ */
 function itemsToDraw(node: TreeNode, from: number, area: number): Item[] {
-  const children = node.children.slice(from);
+  const { children } = node;
   const other = node.other ?? {
     count: 0,
     size_bytes: 0,
     previous_size_bytes: node.previous_size_bytes === null ? null : 0,
   };
   const total = children.reduce((sum, child) => sum + child.size_bytes, other.size_bytes);
-  let shown = children.findIndex(
-    (child) => child.size_bytes * area <= MIN_READABLE_AREA * total,
-  );
-  if (shown < 0) shown = children.length;
-  if (children.length > 0) shown = Math.max(1, shown);
+  let shown = Math.min(1, children.length);
+  let shownSize = 0;
+  children.forEach((child, index) => {
+    shownSize += child.size_bytes;
+    const drawnTotal = shownSize + moreWeight(total - shownSize, shownSize);
+    if (child.size_bytes * area >= MIN_READABLE_AREA * drawnTotal) shown = index + 1;
+  });
   // Folding a single item would only hide its name.
   if (other.count === 0 && children.length - shown === 1) shown = children.length;
 
@@ -129,6 +150,7 @@ function itemsToDraw(node: TreeNode, from: number, area: number): Item[] {
       name: child.name,
       path: child.path,
       size: child.size_bytes,
+      weight: child.size_bytes,
       change: changeOf(child),
       isWaiting: child.freshness === 'stale',
       opens: isFolder ? { path: child.path, from: 0 } : null,
@@ -136,21 +158,25 @@ function itemsToDraw(node: TreeNode, from: number, area: number): Item[] {
     };
   });
   const folded = children.slice(shown);
+  // Files too small to be listed count towards `other`, so there may be nothing more to open.
+  const mayHaveMore = folded.length > 0 || children.length >= LISTED_AT_ONCE;
   const count = folded.length + other.count;
   if (count > 0) {
+    const size = folded.reduce((sum, child) => sum + child.size_bytes, other.size_bytes);
     items.push({
       key: `${node.path}#more`,
       kind: 'more',
       name: `${count.toLocaleString()} more`,
       path: node.path,
-      size: folded.reduce((sum, child) => sum + child.size_bytes, other.size_bytes),
+      size,
+      weight: moreWeight(size, items.reduce((sum, item) => sum + item.size, 0)),
       change: folded.reduce((sum, child) => addChange(sum, changeOf(child)), changeOf(other)),
       isWaiting: folded.length > 0 && folded.every((child) => child.freshness === 'stale'),
-      opens: folded.length > 0 ? { path: node.path, from: from + shown } : null,
+      opens: mayHaveMore ? { path: node.path, from: from + shown } : null,
     });
   }
   // Many small items can add up to a large tile. The layout makes slivers unless sizes descend.
-  return items.sort((a, b) => b.size - a.size);
+  return items.sort((a, b) => b.weight - a.weight);
 }
 
 type Sizes = Pick<TreeNode, 'size_bytes' | 'previous_size_bytes'>;
@@ -164,9 +190,9 @@ function addChange(a: number | null, b: number | null): number | null {
 }
 
 function place(items: Item[], area: Rect, gap: number): Array<{ item: Item; rect: Rect }> {
-  const total = items.reduce((sum, item) => sum + item.size, 0);
+  const total = items.reduce((sum, item) => sum + item.weight, 0);
   const smallest = total > 0 ? (total * MIN_AREA) / Math.max(1, area.w * area.h) : 1;
-  const rects = squarify(items.map((item) => Math.max(item.size, smallest)), area);
+  const rects = squarify(items.map((item) => Math.max(item.weight, smallest)), area);
   return items.map((item, index) => {
     const { x, y, w, h } = rects[index];
     return {
@@ -188,12 +214,12 @@ export function layoutTree(node: TreeNode, from: number, width: number, height: 
   };
   const items = itemsToDraw(node, from, width * height);
   return place(items, area, FOLDER_GAP).map(({ item, rect }, index) => {
-    const { node: child, ...rest } = item;
+    const { node: child, weight: _weight, ...rest } = item;
     const box: Box = { ...rest, rect, mapRect: rect, index, children: [] };
     if (!child || rect.w < MIN_FOLDER_SIDE || rect.h < MIN_FOLDER_SIDE) return box;
     const inside = { x: 2, y: BAND_HEIGHT, w: rect.w - 4, h: rect.h - BAND_HEIGHT - 2 };
     box.children = place(itemsToDraw(child, 0, inside.w * inside.h), inside, TILE_GAP).map(
-      ({ item: { node: _, ...inner }, rect: innerRect }, innerIndex) => ({
+      ({ item: { node: _node, weight: _innerWeight, ...inner }, rect: innerRect }, innerIndex) => ({
         ...inner,
         // From here, folded items open their folder, which has more room to show them.
         opens: inner.kind === 'more' ? { path: child.path, from: 0 } : inner.opens,

@@ -32,8 +32,9 @@ const query = computed(() => ({
   path: inAddress('path'),
   scanId: scanId.value,
   compareScanId: inAddress('compare_scan_id'),
+  from: Math.floor(Number(inAddress('from'))) || undefined,
 }));
-const { tree, error, refresh, toneOf } = useTree(() => query.value);
+const { tree, from, error, refresh, toneOf } = useTree(() => query.value);
 const paint = computed(() => {
   const shown = tree.value;
   if (shown?.compare_scan) return paintByChange(shown.node.size_bytes);
@@ -54,13 +55,7 @@ const roots = ref<string[]>([]);
 const scanError = ref<string | null>(null);
 const described = shallowRef<Box | null>(null);
 
-/** The folder on screen. The address changes first, so these follow the loaded folder. */
 const isRoot = computed(() => !tree.value || tree.value.path === tree.value.root_path);
-const from = computed(() => {
-  const wanted = Number(inAddress('from'));
-  const isLoaded = tree.value?.path === (inAddress('path') ?? tree.value?.root_path);
-  return isLoaded && wanted > 0 && wanted < tree.value!.node.children.length ? Math.floor(wanted) : 0;
-});
 
 function open(target: Target) {
   if (!tree.value) return;
@@ -155,7 +150,7 @@ watchEffect(() => {
           {{ tree.running_scan || status?.running_scan ? 'Scanning. Folders appear here as they finish.' : 'Nothing has been scanned yet.' }}
         </template>
       </TreeMap>
-      <DescriptionLine :tree="tree" :status="status" :box="described" :is-old-scan="!!scanId" />
+      <DescriptionLine :tree="tree" :status="status" :from="from" :box="described" :is-old-scan="!!scanId" />
       <ChangeList
         v-if="tree.compare_scan"
         :key="tree.scan?.id"

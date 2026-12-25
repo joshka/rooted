@@ -10,6 +10,7 @@ import { changeOf } from '../tree/layout';
 const props = defineProps<{
   tree: TreeResponse;
   status: Status | null;
+  from: number;
   box: Box | null;
   isOldScan: boolean;
 }>();
@@ -19,12 +20,13 @@ function sizeText(size: number, change: number | null): string {
 }
 
 const text = computed(() => {
-  const { box, tree, status, isOldScan } = props;
+  const { box, tree, from, status, isOldScan } = props;
   if (box) {
     return [box.kind === 'more' ? `${box.path}, ${box.name}` : box.path, sizeText(box.size, box.change)];
   }
   const size = sizeText(tree.node.size_bytes, changeOf(tree.node));
-  const summary = tree.path === tree.root_path ? `Using ${size}` : `${tree.path}, ${size}`;
+  let summary = tree.path === tree.root_path ? `Using ${size}` : `${tree.path}, ${size}`;
+  if (from > 0) summary = `${tree.path}, without its ${from === 1 ? 'largest item' : `${from} largest items`}`;
   if (tree.compare_scan) {
     const [then, now] = [tree.compare_scan, tree.scan].map((scan) =>
       scan ? formatDate(scan.completed_at ?? scan.started_at) : 'now',
