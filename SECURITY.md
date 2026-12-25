@@ -6,7 +6,8 @@ The latest release receives security updates on a best-effort basis.
 
 ## Reporting a Vulnerability
 
-Do not open public issues for suspected vulnerabilities. Email `security@example.com` with:
+Do not open a public issue for a suspected vulnerability.
+[Report it privately](https://github.com/joshka/rooted/security/advisories/new) instead, with:
 
 - the affected version
 - deployment details

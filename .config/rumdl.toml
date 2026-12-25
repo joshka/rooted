@@ -20,3 +20,7 @@ aligned-delimiter = true
 
 [table-pipe-style]
 style = "leading_and_trailing"
+
+# GitHub needs these to show a light or dark picture.
+[no-inline-html]
+allowed-elements = ["picture", "source", "img"]

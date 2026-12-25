@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## [0.2.0] - 2026-12-25
+
 - Move clean-up, scans and signing out into a "More" menu, so that the top bar fits on tablets and
   phones, and show which roots share a disk.
 - Say what a scan could not read, grouped by cause, and mark every size that leaves something out.
