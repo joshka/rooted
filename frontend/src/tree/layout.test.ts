@@ -51,9 +51,22 @@ describe('layoutTree', () => {
   test('folded items can be opened by themselves', () => {
     const more = layoutTree(root.children[0], 0, 800, 600).at(-1)!;
     expect(more).toMatchObject({ kind: 'more', opens: { path: '/r/a', from: 3 } });
-    const rest = layoutTree(root.children[0], 3, 800, 600);
-    expect(names(rest)).toEqual(['5 more', '3.txt', '4.txt', '5.txt', '6.txt']);
-    expect(rest[0].opens).toBeNull();
+    const rest = layoutTree(node('/r/a', 915, files.slice(3), 5), 3, 800, 600);
+    expect(names(rest)).toEqual(['3.txt', '5 more', '4.txt', '5.txt', '6.txt']);
+    expect(rest[1].opens).toBeNull();
+  });
+
+  test('a large remainder does not crowd out readable items', () => {
+    const page = Array.from({ length: 40 }, (_, i) => node(`/r/${i}.txt`, 10));
+    const boxes = layoutTree(node('/r', 3700, page, 3300), 0, 1200, 700);
+    expect(boxes).toHaveLength(41);
+    expect(boxes.find((box) => box.kind === 'more')).toMatchObject({ size: 3300, name: '3,300 more' });
+  });
+
+  test('a full page means there may be more to open', () => {
+    const page = Array.from({ length: 40 }, (_, i) => node(`/r/${i}.txt`, 10));
+    const more = layoutTree(node('/r', 450, page, 5), 40, 2000, 1000).find((box) => box.kind === 'more');
+    expect(more).toMatchObject({ name: '5 more', opens: { path: '/r', from: 80 } });
   });
 
   test('a folder of empty files still has visible tiles', () => {

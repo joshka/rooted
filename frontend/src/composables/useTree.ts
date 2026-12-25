@@ -10,6 +10,8 @@ const REFRESH_INTERVAL_MS = 1000;
 /** Loads the folder described by `query`. Call `refresh` when its contents may have changed. */
 export function useTree(query: () => TreeQuery) {
   const tree = shallowRef<TreeResponse | null>(null);
+  /** How many of the largest items `tree` leaves out. */
+  const from = ref(0);
   const error = ref<string | null>(null);
   const tones = useTones();
 
@@ -27,13 +29,14 @@ export function useTree(query: () => TreeQuery) {
     try {
       const response = await getTree(wanted);
       if (!tones.knows(response.root_path)) {
-        const isRoot = response.path === response.root_path;
-        tones.learn(isRoot ? response : await getTree({ ...wanted, path: undefined }));
+        const isRoot = response.path === response.root_path && !wanted.from;
+        tones.learn(isRoot ? response : await getTree({ ...wanted, path: undefined, from: undefined }));
       } else if (response.path === response.root_path) {
         tones.learn(response);
       }
       if (request !== latestRequest) return;
       tree.value = response;
+      from.value = wanted.from ?? 0;
       error.value = null;
     } catch (value) {
       if (request !== latestRequest) return;
@@ -59,7 +62,7 @@ export function useTree(query: () => TreeQuery) {
     clearTimeout(refreshTimer);
   });
 
-  return { tree, error, refresh, toneOf: tones.toneOf };
+  return { tree, from, error, refresh, toneOf: tones.toneOf };
 }
 
 /** Gives each top-level folder a colour, which it keeps as sizes change and folders are opened. */

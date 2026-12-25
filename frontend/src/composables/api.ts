@@ -126,7 +126,12 @@ export interface TreeQuery {
   path?: string;
   scanId?: string;
   compareScanId?: string;
+  /** Leave out this many of the folder's largest items, to list the ones after them. */
+  from?: number;
 }
+
+/** The most items the server lists directly inside a folder at once. */
+export const LISTED_AT_ONCE = 40;
 
 export function getTree(query: TreeQuery): Promise<TreeResponse> {
   return apiFetch<TreeResponse>(`/api/tree?${treeParams(query)}`);
@@ -151,11 +156,12 @@ export function getChanges(query: TreeQuery): Promise<ChangesResponse> {
   return apiFetch<ChangesResponse>(`/api/changes?${treeParams(query)}`);
 }
 
-function treeParams({ rootPath, path, scanId, compareScanId }: TreeQuery): URLSearchParams {
+function treeParams({ rootPath, path, scanId, compareScanId, from }: TreeQuery): URLSearchParams {
   const params = new URLSearchParams();
   if (rootPath) params.set('root_path', rootPath);
   if (path) params.set('path', path);
   if (scanId) params.set('scan_id', scanId);
+  if (from) params.set('from', String(from));
   if (compareScanId) params.set('compare_scan_id', compareScanId);
   return params;
 }

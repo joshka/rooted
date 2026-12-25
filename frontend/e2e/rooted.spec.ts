@@ -208,3 +208,24 @@ test('growth shows what changed since another scan', async ({ page }) => {
   await expect(folder(page, 'alpha')).toHaveAccessibleName(/iB$/);
   await expect(list).toHaveCount(0);
 });
+
+test('every item in a large folder can be reached', async ({ page }) => {
+  const large = path.resolve(screenshotDir, '..', 'scan-root', 'large');
+  fs.mkdirSync(large);
+  for (let i = 10; i < 60; i += 1) fs.writeFileSync(path.join(large, `${i}.bin`), Buffer.alloc((100 - i) * 8192, 1));
+
+  await page.goto('/');
+  await expect(folder(page, 'alpha')).toBeVisible();
+  await page.getByRole('button', { name: 'Scan now' }).click();
+  await folder(page, 'large').click();
+  await expect(tile(page, '10.bin')).toBeVisible();
+  await expect(tile(page, '59.bin')).toHaveCount(0);
+
+  // The server lists 40 at once, and there is room for all of them.
+  await tile(page, '10 more').click();
+  await expect(tile(page, '59.bin')).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(page.locator('.description')).toContainText('largest items');
+  await page.keyboard.press('Backspace');
+  await expect(tile(page, '10.bin')).toBeVisible();
+});
