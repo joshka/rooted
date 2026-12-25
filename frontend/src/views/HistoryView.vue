@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue';
 
 import RootSelector from '../components/RootSelector.vue';
 import ScanTable from '../components/ScanTable.vue';
+import SignOutButton from '../components/SignOutButton.vue';
 import type { ScanListResponse } from '../composables/api';
 import { listScans } from '../composables/api';
 
@@ -25,27 +26,27 @@ onMounted(loadScans);
 </script>
 
 <template>
-  <section class="view">
-    <header class="view-header">
-      <div>
-        <p class="eyebrow">Scans</p>
-        <h1>Scan history</h1>
+  <main class="page">
+    <header class="top-bar">
+      <h1>Scan history</h1>
+      <div class="top-bar-actions">
+        <RootSelector
+          v-if="payload && payload.configured_roots.length > 1"
+          :roots="payload.configured_roots"
+          :selected="selectedRoot"
+          @change="
+            async (value) => {
+              selectedRoot = value;
+              await loadScans();
+            }
+          "
+        />
+        <RouterLink to="/">Treemap</RouterLink>
+        <SignOutButton />
       </div>
-      <RootSelector
-        v-if="payload"
-        :roots="payload.configured_roots"
-        :selected="selectedRoot"
-        @change="
-          async (value) => {
-            selectedRoot = value;
-            await loadScans();
-          }
-        "
-      />
     </header>
-    <p v-if="error" class="error-banner">{{ error }}</p>
-    <p v-else-if="!payload" class="subtle">Loading scans…</p>
+    <p v-if="error" class="error-banner" role="alert">{{ error }}</p>
+    <p v-else-if="!payload" class="loading">Loading…</p>
     <ScanTable v-else :scans="payload.scans" />
-  </section>
+  </main>
 </template>
-

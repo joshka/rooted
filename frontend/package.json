@@ -5,14 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc --noEmit && vite build",
+    "build": "vue-tsc --noEmit && vite build && node scripts/check-bundle-size.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
     "capture:screenshots": "ROOTED_E2E_SCAN_ROOT=.. npm run build && ROOTED_E2E_SCAN_ROOT=.. playwright test --grep @screenshots"
   },
   "dependencies": {
-    "echarts": "^6.1.0",
     "vue": "^3.5.47",
     "vue-router": "^5.7.2"
   },

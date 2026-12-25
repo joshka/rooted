@@ -26,7 +26,9 @@ All notable changes to this project will be documented in this file.
 - Stay on the scan root's filesystem by default, and never enter `/proc` and other virtual
   filesystems. Other disks below a root used to be included: set `ROOTED_CROSS_FILESYSTEMS=true` or
   add them to `ROOTED_SCAN_ROOTS` to keep them.
-- Update the overview page by itself while a scan is running.
+- Replace the overview, treemap and path detail pages with one screen: a treemap that shows two levels
+  of folders at once. Old links still work.
+- Update the page by itself while a scan is running.
 - Leave out snapshot folders by default, configurable with `ROOTED_SCAN_EXCLUDE`.
 - **Start a new database.** Scans made by 0.1.0 are not converted. On first start the old file is
   renamed, from `rooted.db` to `rooted.old.db`, and can be deleted when you no longer need it.

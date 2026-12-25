@@ -63,17 +63,9 @@ If you want a treemap of this repository specifically, run
 Plain `npm run test:e2e` uses the deterministic `alpha` and `beta` fixture directories instead, so
 those names appearing in the UI means the repo-backed screenshot flow was not the one being used.
 
-### Overview
-
-![Rooted overview](https://github.com/joshka/rooted/releases/download/readme-assets/overview.png)
-
 ### Treemap
 
-![Rooted treemap](https://github.com/joshka/rooted/releases/download/readme-assets/treemap.png)
-
-### Path Detail
-
-![Rooted path detail](https://github.com/joshka/rooted/releases/download/readme-assets/path-detail.png)
+![Rooted treemap](https://github.com/user-attachments/assets/569142cf-e647-4a3e-b805-8063f3193d5c)
 
 ### Scans
 
@@ -85,8 +77,8 @@ those names appearing in the UI means the repo-backed screenshot flow was not th
 - Live scan progress with current path and counters
 - Partial results while a scan is still running
 - Fresh versus stale subtree merging during rescans
-- Overview, treemap, path detail, and scan history pages
-- Latest-versus-previous comparison via JSON API and UI
+- A treemap showing two levels of folders at once, and a scan history page
+- Comparison of any two scans via JSON API
 - Single-container Docker deployment with the backend serving built frontend assets
 
 ## Architecture Summary
@@ -94,7 +86,7 @@ those names appearing in the UI means the repo-backed screenshot flow was not th
 - Backend: Rust + Axum
 - Persistence: SQLite
 - Frontend: Vue + Vite
-- Visualization: Apache ECharts treemap
+- Visualization: a small treemap layout drawn with ordinary HTML buttons
 - Deployment: one Docker container, one writable volume for data, one read-only mounted scan root
 
 The backend walks the disk in parallel and measures allocated space, counting hard links once. While
