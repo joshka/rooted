@@ -13,6 +13,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::app::AppState;
+use crate::capacity;
 use crate::config::Root;
 use crate::domain::RunScanRequest;
 use crate::domain::{ChangesResponse, Scan, TreeResponse};
@@ -256,6 +257,15 @@ pub async fn diff(
         .diff_between(query.from_scan, query.to_scan, &query.path)
         .map_err(ApiError::from)?;
     Ok(Json(serde_json::json!(payload)))
+}
+
+/// Return how full each disk with a root on it is.
+pub async fn disks(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let disks = capacity::disks(&state.repository, &state.config.roots, Utc::now())
+        .map_err(ApiError::from)?;
+    Ok(Json(serde_json::json!({ "disks": disks })))
 }
 
 /// Small JSON API error type shared by all handlers.

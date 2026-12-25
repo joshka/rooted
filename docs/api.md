@@ -153,6 +153,19 @@ Returns:
 
 Both scans must be of the same root. They can be in either order.
 
+## `GET /api/disks`
+
+Returns `disks`, one for each filesystem that holds a root. Roots that share a filesystem are listed
+together, so that its space is not counted twice.
+
+- `roots`: the configured paths on it
+- `total_bytes`, `used_bytes`, `available_bytes`: counted as `df` counts them
+- `sampled_at`: when it was measured, which happens every 15 minutes
+- `estimate`: `{"kind": "days", "days": 26}`, `{"kind": "over_a_year"}`, or `null` when usage is not
+  growing or less than 7 days of history exist
+
+A filesystem that reports no size, or has not been measured in the last hour, is left out.
+
 ## Freshness Semantics
 
 - `fresh`: from the scan being shown

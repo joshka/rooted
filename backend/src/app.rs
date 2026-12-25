@@ -12,6 +12,7 @@ use tracing::error;
 
 use crate::api;
 use crate::auth::{self, Auth};
+use crate::capacity;
 use crate::config::Config;
 use crate::db::Repository;
 use crate::frontend;
@@ -106,6 +107,25 @@ impl AppState {
         });
     }
 
+    /// Measure the disks now, and then at regular intervals.
+    pub fn spawn_disk_sampler(self: &Arc<Self>) {
+        let state = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(capacity::SAMPLE_EVERY);
+            loop {
+                ticker.tick().await;
+                let state = Arc::clone(&state);
+                // A network disk can be slow to answer, and saving waits for a finishing scan.
+                let sampled = tokio::task::spawn_blocking(move || {
+                    capacity::sample(&state.repository, &state.config.roots, Utc::now());
+                });
+                if let Err(error) = sampled.await {
+                    error!("measuring the disks failed: {error}");
+                }
+            }
+        });
+    }
+
     fn timetable(&self) -> MutexGuard<'_, Timetable> {
         // Planned times stay usable after a panic.
         self.timetable
@@ -132,6 +152,7 @@ pub fn build_router(state: Arc<AppState>, auth: Arc<Auth>) -> anyhow::Result<Rou
         .route("/api/changes", get(api::changes))
         .route("/api/treemap", get(api::treemap))
         .route("/api/diff", get(api::diff))
+        .route("/api/disks", get(api::disks))
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
 

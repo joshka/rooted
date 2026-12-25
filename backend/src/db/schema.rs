@@ -12,7 +12,8 @@ use tracing::warn;
 ///
 /// `PRAGMA user_version` holds how many have been applied. To change the schema, add a statement
 /// batch at the end. Never edit one that has been released.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE scan (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         root_path TEXT NOT NULL,
@@ -57,7 +58,19 @@ const MIGRATIONS: &[&str] = &["
         created_at TEXT NOT NULL
     );
     CREATE INDEX scan_issue_by_scan ON scan_issue (scan_id);
-"];
+",
+    "
+    CREATE TABLE disk_sample (
+        root_path TEXT NOT NULL,
+        -- Seconds since 1970
+        taken_at INTEGER NOT NULL,
+        total_bytes INTEGER NOT NULL,
+        used_bytes INTEGER NOT NULL,
+        available_bytes INTEGER NOT NULL,
+        PRIMARY KEY (root_path, taken_at)
+    ) WITHOUT ROWID;
+",
+];
 
 /// How long to wait for a lock held by another process, such as a backup.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
