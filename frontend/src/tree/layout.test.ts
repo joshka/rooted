@@ -63,6 +63,25 @@ describe('layoutTree', () => {
     expect(boxes.find((box) => box.kind === 'more')).toMatchObject({ size: 3300, name: '3,300 more' });
   });
 
+  test('folds less where folding would hide most of a folder', () => {
+    const sizes = [130, 100, 80, 70, 60, 50, 49];
+    const photos = node('/r/p', 539, sizes.map((size, i) => node(`/r/p/${i}`, size)));
+    const [folder] = layoutTree(node('/r', 539, [photos]), 0, 160, 182);
+    expect(folder.kind).toBe('folder');
+    const hidden = folder.children.find((box) => box.kind === 'more')?.size ?? 0;
+    expect(hidden).toBeLessThan(539 / 2);
+  });
+
+  test('a folder is one plain tile if most of it would still be hidden', () => {
+    const page = Array.from({ length: 40 }, (_, i) => node(`/r/a/${i}.txt`, 1));
+    const many = node('/r', 600, [node('/r/a', 600, page, 560)]);
+    expect(layoutTree(many, 0, 800, 600)).toMatchObject([
+      { kind: 'item', name: 'a', opens: { path: '/r/a', from: 0 }, children: [] },
+    ]);
+    // Opened by itself, it has to show what it can.
+    expect(layoutTree(many.children[0], 0, 800, 600).length).toBeGreaterThan(20);
+  });
+
   test('a full page means there may be more to open', () => {
     const page = Array.from({ length: 40 }, (_, i) => node(`/r/${i}.txt`, 10));
     const more = layoutTree(node('/r', 450, page, 5), 40, 2000, 1000).find((box) => box.kind === 'more');

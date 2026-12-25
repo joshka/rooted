@@ -217,7 +217,8 @@ test('every item in a large folder can be reached', async ({ page }) => {
   await page.goto('/');
   await expect(folder(page, 'alpha')).toBeVisible();
   await page.getByRole('button', { name: 'Scan now' }).click();
-  await folder(page, 'large').click();
+  // Most of it would be folded, so it is one plain tile.
+  await tile(page, 'large').click();
   await expect(tile(page, '10.bin')).toBeVisible();
   await expect(tile(page, '59.bin')).toHaveCount(0);
 
