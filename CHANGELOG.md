@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Send alerts to a webhook when a disk is nearly full, a folder jumps in size or a scan fails. See
+  `docs/alerts.md`.
 - Show the free space of the disk, and when it will be full, under the treemap.
 - Keep a root's history when its path changes in the config file.
 - Show the size of any folder over time. Choosing a point opens the treemap as it was at that scan.

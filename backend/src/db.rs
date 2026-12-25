@@ -6,6 +6,7 @@
 //! - [`items`] reads files and folders back as they were at any scan,
 //! - [`disk_samples`] keeps how full each disk has been,
 //! - `figures` reads what metrics report about a root,
+//! - `alert_state` remembers which alerts have been sent,
 //! - [`view`] combines the running and saved scans into what a root looks like,
 //! - [`changes`] names what grew or shrank between two scans,
 //! - [`history`] follows the size of one path over time,
@@ -16,6 +17,7 @@
 //! One connection writes. Queries use their own connections, each inside a read transaction, so
 //! they see one consistent state and are never blocked by a scan being saved.
 
+mod alert_state;
 mod changes;
 pub mod disk_samples;
 mod figures;

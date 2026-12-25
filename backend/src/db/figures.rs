@@ -12,7 +12,7 @@ use crate::domain::ScanStatus;
 pub struct ScanFigures {
     /// The last completed scan, if any.
     pub completed: Option<CompletedScan>,
-    /// The last scan that ended, however it ended.
+    /// The last full scan that ended, however it ended.
     pub last_ended: Option<EndedScan>,
 }
 
@@ -41,9 +41,13 @@ impl Repository {
             let Some(root) = view.root()? else {
                 return Ok(None);
             };
+            // Only a full scan has looked everywhere for unreadable paths.
             let unreadable_paths = connection.query_row(
-                "SELECT count(*) FROM scan_issue WHERE scan_id = ?1",
-                [scan.id],
+                "SELECT count(*) FROM scan_issue WHERE scan_id = (
+                     SELECT max(id) FROM scan
+                     WHERE root_path = ?1 AND status = ?2 AND partial_path IS NULL
+                 )",
+                params![root_path, ScanStatus::Completed.as_str()],
                 |row| row.get(0),
             )?;
             Ok(Some(CompletedScan {
@@ -56,7 +60,8 @@ impl Repository {
             connection
                 .query_row(
                     "SELECT started_at, completed_at, status FROM scan
-                     WHERE root_path = ?1 AND status != ?2 ORDER BY id DESC LIMIT 1",
+                     WHERE root_path = ?1 AND status != ?2 AND partial_path IS NULL
+                     ORDER BY id DESC LIMIT 1",
                     params![root_path, ScanStatus::Running.as_str()],
                     |row| {
                         Ok(EndedScan {

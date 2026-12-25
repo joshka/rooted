@@ -80,6 +80,16 @@ fn rename(transaction: &Transaction<'_>, from: &str, to: &str) -> anyhow::Result
                  AND scan_id IN (SELECT id FROM scan WHERE root_path = ?1)"
         )
     };
+    transaction.execute(
+        "UPDATE OR REPLACE disk_sample SET root_path = ?2 WHERE root_path = ?1",
+        [from, to],
+    )?;
+    // Keys are `scan:<root>` and `disk:<root>`.
+    transaction.execute(
+        "UPDATE OR REPLACE alert_state SET key = substr(key, 1, 5) || ?2
+         WHERE key IN ('scan:' || ?1, 'disk:' || ?1)",
+        [from, to],
+    )?;
     transaction.execute(&replace("scan_issue", "path"), [from, to])?;
     transaction.execute(
         "UPDATE scan SET partial_path = ?2 || substr(partial_path, length(?1) + 1)
