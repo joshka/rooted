@@ -6,6 +6,7 @@ use std::sync::Arc;
 use tempfile::{TempDir, tempdir};
 
 use crate::config::parse_scan_rules;
+use crate::db::search::Search;
 use crate::db::{Repository, StorageRules};
 use crate::domain::{Scan, TreeResponse};
 use crate::scanner::{partial, run, run_scan};
@@ -148,6 +149,24 @@ fn a_new_folder_is_read_through_the_nearest_known_one() {
     fs::write(fixture.root.join("a/fresh/deeper/file"), b"data").unwrap();
     fixture.rescan("a/fresh/deeper").unwrap();
     assert_eq!(fixture.tree("a/fresh", None).node.file_count, 1);
+}
+
+#[test]
+fn search_finds_what_a_rescan_found() {
+    let fixture = Fixture::new();
+    fs::write(fixture.root.join("a/b/fresh-file"), vec![1; 2 << 20]).unwrap();
+    let total = || {
+        let search = Search {
+            text: "fresh-file".into(),
+            ..Search::default()
+        };
+        let name = fixture.name();
+        let found = fixture.repository.search(name, name, None, &search);
+        found.unwrap().unwrap().total
+    };
+    assert_eq!(total(), 0);
+    fixture.rescan("a/b").unwrap();
+    assert_eq!(total(), 1);
 }
 
 #[test]

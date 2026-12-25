@@ -12,7 +12,7 @@ use chrono::DateTime;
 use rusqlite::Connection;
 
 use super::items::{ItemId, Kind, NO_PARENT};
-use super::{Repository, get_scan, latest_scan};
+use super::{Repository, get_scan, latest_completed_id, latest_scan};
 use crate::domain::{EntryType, ScanStatus, SearchHit, SearchResponse};
 
 /// The most results returned.
@@ -102,11 +102,11 @@ impl Names {
 }
 
 impl Repository {
-    /// Read a root's latest completed scan into memory, so that the next search of it is quick.
+    /// Read the present state of a root into memory, so that the next search of it is quick.
     pub fn prepare_search(&self, root_path: &str) -> anyhow::Result<()> {
         self.read(|connection| {
-            if let Some(scan) = latest_scan(connection, root_path, ScanStatus::Completed)? {
-                self.index(connection, root_path, scan.id, true)?;
+            if let Some(id) = latest_completed_id(connection, root_path)? {
+                self.index(connection, root_path, id, true)?;
             }
             Ok(())
         })
@@ -155,7 +155,8 @@ impl Repository {
         let small_file_bytes = self.rules.small_file_bytes;
         self.read(|connection| {
             let latest = latest_scan(connection, root_path, ScanStatus::Completed)?;
-            let latest_id = latest.as_ref().map(|scan| scan.id);
+            // Rescans of single folders come after the latest full scan, and are part of the present.
+            let present = latest_completed_id(connection, root_path)?;
             let scan = match scan_id {
                 Some(id) => get_scan(connection, id)?.filter(|scan| {
                     scan.root_path == root_path && scan.status == ScanStatus::Completed
@@ -169,14 +170,15 @@ impl Repository {
                 total: 0,
                 small_file_bytes,
             };
-            let Some(id) = response.scan.as_ref().map(|scan| scan.id) else {
+            let chosen = response.scan.as_ref().map(|scan| scan.id);
+            let Some(id) = chosen.and_then(|chosen| scan_id.or(present).or(Some(chosen))) else {
                 return Ok((scan_id.is_none() && path == root_path).then_some(response));
             };
             let view = self.saved_view(connection, root_path, id);
             let Some(folder) = view.find(path)?.and_then(|node| node.item_id()) else {
                 return Ok(None);
             };
-            let index = self.index(connection, root_path, id, Some(id) == latest_id)?;
+            let index = self.index(connection, root_path, id, Some(id) == present)?;
             let Index { names, states, .. } = &*index;
             let mut matches = matches(&index, folder, search);
             response.total = matches.len() as u64;
