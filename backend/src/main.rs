@@ -18,6 +18,7 @@ mod live;
 mod metrics;
 mod scanner;
 mod scheduler;
+mod suggestions;
 
 #[cfg(test)]
 mod tests;

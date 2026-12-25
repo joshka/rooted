@@ -346,6 +346,37 @@ pub struct SearchResponse {
     pub small_file_bytes: u64,
 }
 
+/// How sure rooted is that clearing something does no harm.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestionLevel {
+    UsuallySafe,
+    CheckFirst,
+}
+
+/// Something that could be cleared.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SuggestionView {
+    pub path: String,
+    pub size_bytes: u64,
+    pub level: SuggestionLevel,
+    pub reason: String,
+    /// The tool's own way to clear it, with a note on what that removes.
+    pub command: Option<String>,
+    pub command_note: Option<String>,
+}
+
+/// Suggestions endpoint payload.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SuggestionResponse {
+    /// The completed scan they come from, or null before the first one.
+    pub scan: Option<Scan>,
+    /// Largest first. No two overlap.
+    pub suggestions: Vec<SuggestionView>,
+    pub usually_safe_bytes: u64,
+    pub check_first_bytes: u64,
+}
+
 /// Payload accepted by `POST /api/scans/run`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct RunScanRequest {

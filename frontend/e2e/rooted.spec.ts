@@ -88,6 +88,32 @@ test('search works from the keyboard', async ({ page }) => {
   await expect(tile(page, 'report.txt')).toBeFocused();
 });
 
+test('clean-up suggestions open in the treemap', async ({ page }) => {
+  await page.route('**/api/suggestions*', async (route) => {
+    const response = await route.fetch();
+    const found = await response.json();
+    // The fixture is too small to suggest anything by itself.
+    found.suggestions = [
+      {
+        path: `${found.scan.root_path}/alpha/report.txt`,
+        size_bytes: 2048,
+        level: 'check_first',
+        reason: 'Old rotated log',
+        command: 'echo clean',
+        command_note: 'Removes nothing.',
+      },
+    ];
+    await route.fulfill({ response, json: found });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Clean up' }).click();
+  const panel = page.getByRole('dialog', { name: 'Clean up' });
+  await expect(panel.getByRole('button', { name: 'Copy echo clean' })).toBeVisible();
+  await panel.getByRole('button', { name: /^alpha\/report\.txt/ }).click();
+  await expect(currentFolder(page)).toHaveText('alpha');
+  await expect(tile(page, 'report.txt')).toBeFocused();
+});
+
 test('a link opens its folder directly', async ({ page }) => {
   await page.goto('/');
   await folder(page, 'alpha').click();

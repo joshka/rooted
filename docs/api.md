@@ -191,6 +191,25 @@ so older parts of the range have less detail, and a spike between two weekly sca
 It is a 404 if no kept scan has the path, which includes files that were always too small to be
 listed.
 
+## `GET /api/suggestions`
+
+Query parameters:
+
+- `root_path` optional configured root
+
+Returns what the latest scan suggests clearing: up to 200 `suggestions`, largest first, each with a
+`path`, `size_bytes`, `level`, `reason` and sometimes a `command` with a `command_note`. No two
+overlap, so `usually_safe_bytes` and `check_first_bytes` are real totals. `level` is `usually_safe` or
+`check_first`. rooted never deletes anything.
+
+A folder is only suggested by name together with what shows its purpose, such as `target` beside
+`Cargo.toml`. Anything under 1 MiB is left out. A folder that would be usually safe is marked to check
+first if it holds databases, archives or media. Docker's `overlay2` is never suggested. Suggestions
+are worked out when a scan is saved, so there are none for scans from before this version. Rescanning
+a folder that was not suggested before does not suggest the folder itself until the next full scan.
+
+Several rules are adapted from [disktree](https://github.com/tobi/disktree) (MIT).
+
 ## `GET /api/search`
 
 Query parameters:

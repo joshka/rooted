@@ -85,6 +85,16 @@ const MIGRATIONS: &[&str] = &[
     -- What alerts have already been sent.
     CREATE TABLE alert_state (key TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID;
 ",
+    "
+    -- What each scan suggests clearing.
+    CREATE TABLE suggestion (
+        scan_id INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        rule TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        PRIMARY KEY (scan_id, path)
+    ) WITHOUT ROWID;
+",
 ];
 
 /// How long to wait for a lock held by another process, such as a backup.

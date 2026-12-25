@@ -196,3 +196,32 @@ fn a_move_found_by_a_rescan_shows_in_the_next_comparison() {
         .unwrap();
     assert!(!changes.changes.is_empty());
 }
+
+#[test]
+fn a_rescan_keeps_suggestions_up_to_date() {
+    let fixture = Fixture::new();
+    let trash = fixture.root.join("a/.Trash");
+    fs::create_dir(&trash).unwrap();
+    fs::write(trash.join("old"), vec![1; 2 << 20]).unwrap();
+    fs::create_dir(fixture.root.join("c/__pycache__")).unwrap();
+    fs::write(fixture.root.join("c/__pycache__/m.pyc"), vec![1; 2 << 20]).unwrap();
+    fixture.full_scan();
+    let sizes = |fixture: &Fixture| {
+        let response = fixture.repository.suggestions(fixture.name()).unwrap();
+        (
+            response.usually_safe_bytes >> 20,
+            response.check_first_bytes >> 20,
+        )
+    };
+    assert_eq!(sizes(&fixture), (2, 2));
+
+    // Inside a suggestion, which grows, beside one that is left as it was.
+    fs::write(trash.join("more"), vec![1; 1 << 20]).unwrap();
+    fixture.rescan("a/.Trash").unwrap();
+    assert_eq!(sizes(&fixture), (2, 3));
+
+    // Above a suggestion that has gone.
+    fs::remove_dir_all(trash).unwrap();
+    fixture.rescan("a").unwrap();
+    assert_eq!(sizes(&fixture), (2, 0));
+}

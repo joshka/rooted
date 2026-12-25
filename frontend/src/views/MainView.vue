@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 
 import ChangeList from '../components/ChangeList.vue';
 import CompareControls from '../components/CompareControls.vue';
+import CleanupPanel from '../components/CleanupPanel.vue';
 import DescriptionLine from '../components/DescriptionLine.vue';
 import FolderPath from '../components/FolderPath.vue';
 import RootSelector from '../components/RootSelector.vue';
@@ -73,6 +74,7 @@ watch(
   { immediate: true },
 );
 const searching = ref(false);
+const cleaning = ref(false);
 /** What to focus once its folder is on screen. */
 let wanted: string | null = null;
 
@@ -127,9 +129,10 @@ function goUp(event: KeyboardEvent) {
   event.preventDefault();
 }
 
-/** Shows a search result where it is: a folder is opened, and a file is shown in its folder. */
-function show(hit: SearchHit) {
+/** Shows a search result or suggestion where it is: a folder is opened, and a file is shown in its folder. */
+function show(hit: Pick<SearchHit, 'path' | 'entry_type'>) {
   searching.value = false;
+  cleaning.value = false;
   if (!tree.value) return;
   const folder = hit.entry_type === 'directory' ? hit.path : hit.path.slice(0, hit.path.lastIndexOf('/')) || '/';
   wanted = hit.path;
@@ -201,6 +204,7 @@ watchEffect(() => {
           Over time
         </button>
         <button :disabled="!tree" aria-keyshortcuts="/" @click="searching = true">Search</button>
+        <button :disabled="!tree" @click="cleaning = true">Clean up</button>
         <RouterLink to="/scans">Scans</RouterLink>
         <ScanButton
           :status="status"
@@ -246,6 +250,12 @@ watchEffect(() => {
         :query="query"
         :folder="tree.path"
         @open="open({ path: $event, from: 0 })"
+      />
+      <CleanupPanel
+        v-if="cleaning"
+        :root-path="tree.root_path"
+        @close="cleaning = false"
+        @open="show({ path: $event, entry_type: 'file' })"
       />
       <SearchPanel
         v-if="searching"

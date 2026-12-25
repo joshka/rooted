@@ -233,3 +233,24 @@ export function search(query: TreeQuery & { text: string; extension: string; min
   if (query.minSize) params.set('min_size', String(query.minSize));
   return apiFetch<SearchResponse>(`/api/search?${params.toString()}`);
 }
+
+export interface Suggestion {
+  path: string;
+  size_bytes: number;
+  level: 'usually_safe' | 'check_first';
+  reason: string;
+  command: string | null;
+  command_note: string | null;
+}
+
+export interface SuggestionResponse {
+  /** Null before the first scan finishes. */
+  scan: Scan | null;
+  suggestions: Suggestion[];
+  usually_safe_bytes: number;
+  check_first_bytes: number;
+}
+
+export function getSuggestions(rootPath: string): Promise<SuggestionResponse> {
+  return apiFetch<SuggestionResponse>(`/api/suggestions?${new URLSearchParams({ root_path: rootPath })}`);
+}

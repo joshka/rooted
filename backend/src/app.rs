@@ -167,6 +167,7 @@ pub fn build_router(state: Arc<AppState>, auth: Arc<Auth>) -> anyhow::Result<Rou
         .route("/api/diff", get(api::diff))
         .route("/api/disks", get(api::disks))
         .route("/api/search", get(api::search))
+        .route("/api/suggestions", get(api::suggestions))
         .layer(TraceLayer::new_for_http())
         .with_state(state.clone());
 
