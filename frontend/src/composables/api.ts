@@ -165,3 +165,18 @@ function treeParams({ rootPath, path, scanId, compareScanId, from }: TreeQuery):
   if (compareScanId) params.set('compare_scan_id', compareScanId);
   return params;
 }
+
+/** A filesystem and the roots on it. */
+export interface Disk {
+  roots: string[];
+  total_bytes: number;
+  used_bytes: number;
+  available_bytes: number;
+  sampled_at: string;
+  /** Null when usage is not growing, or there is not enough history. */
+  estimate: { kind: 'days'; days: number } | { kind: 'over_a_year' } | null;
+}
+
+export function getDisks(): Promise<{ disks: Disk[] }> {
+  return apiFetch<{ disks: Disk[] }>('/api/disks');
+}

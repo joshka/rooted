@@ -354,6 +354,14 @@ th {
 }
 
 @media (max-width: 600px) {
+  .description:has(.with-disk) {
+    height: auto;
+  }
+
+  .description span.with-disk {
+    white-space: normal;
+  }
+
   .main-screen,
   .page {
     padding: 4px 8px;
