@@ -41,7 +41,8 @@ representing the project in public spaces.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the project
-maintainers at `security@example.com`.
+maintainer, [joshka](https://github.com/joshka). To report something privately, use the
+[security report form](https://github.com/joshka/rooted/security/advisories/new).
 
 ## Attribution
 

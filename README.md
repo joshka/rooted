@@ -1,8 +1,15 @@
 # rooted
 
-rooted is a small self-hosted filesystem visualizer that scans one or more configured filesystem
-roots, stores point-in-time snapshots in SQLite, and presents a web UI for disk usage, diffs, and
-in-progress rescans.
+[![CI](https://github.com/joshka/rooted/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/joshka/rooted/actions/workflows/ci.yml)
+
+rooted shows what is using the space on your server or NAS, and what has grown since last week. It
+scans the folders you choose on a schedule, keeps the history in SQLite, and runs as one small
+container that can only read your files.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/joshka/rooted/releases/download/readme-assets/treemap-dark.png">
+  <img alt="A treemap of a server: media, backups, docker, photos, home and downloads, with the folders inside each" src="https://github.com/joshka/rooted/releases/download/readme-assets/treemap-light.png">
+</picture>
 
 ## Quick start
 
@@ -33,8 +40,8 @@ volumes:
 
 Then open <http://127.0.0.1:3000> and start a scan.
 
-The image is published with each release, and there has not been one yet. Until then, clone this
-repository and run `docker compose up --build`, which uses the same settings.
+Images are published for amd64 and arm64. To build it yourself instead, clone this repository and
+run `docker compose up --build`.
 
 To open it from other machines, set a password with `environment: { ROOTED_PASSWORD: ... }` and
 change the port to `"3000:3000"`. You can also [sign in with OIDC](docs/sign-in.md).
@@ -42,45 +49,28 @@ change the port to `"3000:3000"`. You can also [sign in with OIDC](docs/sign-in.
 rooted runs as a normal user, so it cannot see inside folders that only root can read.
 [Deployment](docs/deployment.md#which-user-it-runs-as) explains how to change that.
 
-## Status
+## What Has Grown
 
-This repository contains the first release-quality MVP. The product is intentionally narrow:
-single-container deployment, scan-based updates, optional sign-in, and live visibility into partial
-results while a scan is still running.
+Growth compares any two scans. Orange folders grew and green ones shrank.
 
-## Screenshots
-
-Screenshots are generated locally with Playwright and published as external GitHub-hosted assets
-instead of being committed into the repository.
-
-Use `cd frontend && npm run capture:screenshots` to refresh the current screenshot set under
-`.artifacts/playwright/screenshots` before uploading them externally. That command uses the repo
-itself as the source material for a curated scan fixture so the README images reflect the actual
-rooted project tree without depending on local build artifacts or generated directories.
-
-If you want a treemap of this repository specifically, run
-`cd frontend && npm run capture:screenshots` and use the generated `treemap.png`. Plain
-`npm run test:e2e` uses the deterministic `alpha` and `beta` fixture directories instead, so those
-names appearing in the UI means the repo-backed screenshot flow was not the one being used.
-
-### Treemap
-
-![Rooted treemap](https://github.com/user-attachments/assets/569142cf-e647-4a3e-b805-8063f3193d5c)
-
-### Scans
-
-![Rooted scan history](https://github.com/joshka/rooted/releases/download/readme-assets/scans.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/joshka/rooted/releases/download/readme-assets/growth-dark.png">
+  <img alt="The same server in the Growth view, with the backups of postgres up 19 GiB and a list of the biggest changes" src="https://github.com/joshka/rooted/releases/download/readme-assets/growth-light.png">
+</picture>
 
 ## Core Features
 
-- Manual scans with persisted history in SQLite
-- Live scan progress with current path and counters
-- Partial results while a scan is still running
-- Fresh versus stale subtree merging during rescans
-- A treemap showing two levels of folders at once, and a scan history page
-- Size over time for any folder, for 30 days, 90 days or a year
-- Comparison of any two scans via JSON API
-- Single-container Docker deployment with the backend serving built frontend assets
+- A treemap that shows two levels of folders at once, and works on a phone
+- Growth between any two scans, and the size of any folder over time
+- Search, a list of the largest files, and hints about space that is probably safe to clear
+- Scheduled scans that go easy on the disk, with live progress and a button to stop
+- Real disk usage: allocated space, with hard links counted once
+- Free space, with an estimate of when the disk will be full
+- [Alerts](docs/alerts.md) by webhook, and [Prometheus metrics](docs/metrics.md)
+- Several folders or disks, each with its own rules
+- Optional [sign-in](docs/sign-in.md) with a password or an OpenID Connect provider
+
+rooted never changes or deletes your files.
 
 ## Architecture Summary
 
@@ -97,25 +87,8 @@ watcher. The database stores only what changed between scans.
 
 ## Local Development
 
-The repository exposes common development commands through `just`. Run `just` to list the available
-recipes.
-
-1. Start the backend:
-
-```bash
-just dev-backend
-```
-
-1. Start the frontend dev server in another shell:
-
-```bash
-cd frontend && npm install
-just dev-frontend
-```
-
-1. Open `http://127.0.0.1:5173`.
-
-By default the backend scans the current directory and stores SQLite data in `backend/dev-data`.
+With [mise](https://mise.jdx.dev) installed, `mise trust && mise install` gets the tools and
+`mise tasks` lists the tasks. See [Development](docs/development.md).
 
 ## Configuration
 
@@ -150,13 +123,12 @@ Authelia or Keycloak. See [Sign-in](docs/sign-in.md). A reverse proxy that handl
 Do not expose rooted to the internet without one of these. File names are private, and rooted shows
 them to anyone who can reach it.
 
-## MVP Caveats
+## Limits
 
-- The scanner runs in-process and does not support cancellation yet.
-- Partial results appear one top-level folder at a time, not file by file.
+- While a scan runs, results appear one top-level folder at a time, not file by file.
 - A scan stays on its root's filesystem unless `ROOTED_CROSS_FILESYSTEMS` is set.
-- Non-fatal scan errors are recorded and shown, but there is no separate remediation workflow.
-- The UI is desktop-first and intentionally utilitarian.
+- Changes between scans are not seen until the next one.
+- rooted is young. Its database format may still change between versions.
 
 ## Documentation
 
@@ -167,14 +139,10 @@ them to anyone who can reach it.
 - [Deployment](docs/deployment.md)
 - [Sign-in](docs/sign-in.md)
 - [Reverse proxy examples](docs/reverse-proxy.md)
+- [Alerts](docs/alerts.md)
+- [Metrics](docs/metrics.md)
 - [Release](docs/release.md)
 
 ## Roadmap
 
-1. **Trustworthy core:** a faster, accurate scanner, compact history, a nested treemap and a
-   published container image.
-1. **Worth choosing:** growth between scans, size over time, schedules and alerts.
-1. **Rounded out:** search, clearer errors, several roots and metrics.
-
-See the [roadmap](https://github.com/joshka/rooted/issues/1) for the full list, with a spec for each
-item.
+See the [roadmap](https://github.com/joshka/rooted/issues/1) for what is planned.

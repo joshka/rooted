@@ -17,7 +17,7 @@
     {
       description: 'Merge non-major updates once the `required` check passes. Actions wait for a person',
       matchManagers: ['cargo', 'npm', 'mise', 'dockerfile', 'docker-compose'],
-      matchUpdateTypes: ['minor', 'patch', 'pin', 'digest', 'lockFileMaintenance'],
+      matchUpdateTypes: ['minor', 'patch', 'pin', 'pinDigest', 'digest', 'lockFileMaintenance'],
       automerge: true,
     },
     {
@@ -25,6 +25,11 @@
       matchUpdateTypes: ['minor', 'patch'],
       groupName: '{{manager}} non-major',
       groupSlug: '{{manager}}-non-major',
+    },
+    {
+      description: 'Cargo.lock already fixes the versions, so Cargo.toml keeps its ranges',
+      matchManagers: ['cargo'],
+      rangeStrategy: 'update-lockfile',
     },
     {
       description: 'vue-tsc loads typescript/lib/tsc, which TypeScript 7 does not export',
