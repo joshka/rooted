@@ -1,0 +1,46 @@
+# rooted behind Caddy, with Authelia handling login. See docs/reverse-proxy.md.
+services:
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    restart: unless-stopped
+
+  authelia:
+    image: authelia/authelia:4.39
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      X_AUTHELIA_CONFIG_FILTERS: template
+      AUTHELIA_SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      AUTHELIA_STORAGE_ENCRYPTION_KEY: ${STORAGE_KEY:?set STORAGE_KEY in .env}
+      AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET: ${RESET_SECRET:?set RESET_SECRET in .env}
+    volumes:
+      - ./authelia:/config:ro
+      - authelia-data:/data
+    restart: unless-stopped
+
+  rooted:
+    image: ghcr.io/joshka/rooted:latest
+    # No `ports`, so the only way in is through Caddy.
+    volumes:
+      - rooted-data:/data
+      - /home:/scan:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
+  authelia-data:
+  rooted-data:

@@ -1,0 +1,7 @@
+users:
+  ann:
+    displayname: Ann
+    email: ann@example.com
+    # Make this with:
+    # docker run --rm -it authelia/authelia:4.39 authelia crypto hash generate argon2
+    password: "replace-with-a-hash"

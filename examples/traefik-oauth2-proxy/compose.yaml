@@ -1,0 +1,62 @@
+# rooted behind Traefik, with oauth2-proxy sending people to an OpenID Connect provider to sign in.
+# See docs/reverse-proxy.md.
+services:
+  traefik:
+    image: traefik:v3.6
+    command:
+      - --providers.file.filename=/etc/traefik/dynamic.yaml
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.letsencrypt.acme.tlschallenge=true
+      - --certificatesresolvers.letsencrypt.acme.storage=/data/acme.json
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./dynamic.yaml:/etc/traefik/dynamic.yaml:ro
+      - traefik-data:/data
+    restart: unless-stopped
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.13.0
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${OIDC_ISSUER:?set OIDC_ISSUER in .env}
+      OAUTH2_PROXY_CLIENT_ID: ${OIDC_CLIENT_ID:?set OIDC_CLIENT_ID in .env}
+      OAUTH2_PROXY_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?set OIDC_CLIENT_SECRET in .env}
+      OAUTH2_PROXY_COOKIE_SECRET: ${COOKIE_SECRET:?set COOKIE_SECRET in .env}
+      OAUTH2_PROXY_REDIRECT_URL: https://rooted.${DOMAIN}/oauth2/callback
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      # Lets in everyone that the provider does. To allow only some people, see
+      # https://oauth2-proxy.github.io/oauth2-proxy/configuration/overview
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      # Answer Traefik's question instead of forwarding the request.
+      OAUTH2_PROXY_UPSTREAMS: static://202
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      # Refuse API calls with 401. Pages go to the provider instead.
+      OAUTH2_PROXY_API_ROUTES: ^/api/
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+    restart: unless-stopped
+
+  rooted:
+    image: ghcr.io/joshka/rooted:latest
+    # No `ports`, so the only way in is through Traefik.
+    volumes:
+      - rooted-data:/data
+      - /home:/scan:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  traefik-data:
+  rooted-data:

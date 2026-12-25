@@ -1,0 +1,33 @@
+http:
+  routers:
+    rooted:
+      rule: Host(`rooted.{{ env "DOMAIN" }}`)
+      entryPoints: [websecure]
+      middlewares: [sign-in]
+      service: rooted
+      tls:
+        certResolver: letsencrypt
+    # The pages that oauth2-proxy serves itself, such as where the provider sends people back to.
+    oauth2-proxy:
+      rule: Host(`rooted.{{ env "DOMAIN" }}`) && PathPrefix(`/oauth2/`)
+      entryPoints: [websecure]
+      service: oauth2-proxy
+      tls:
+        certResolver: letsencrypt
+
+  middlewares:
+    # oauth2-proxy answers for every request. Unless it agrees, rooted never sees the request.
+    sign-in:
+      forwardAuth:
+        address: http://oauth2-proxy:4180/
+
+  services:
+    # Traefik passes on live updates as they arrive, unless you add its `buffering` middleware.
+    rooted:
+      loadBalancer:
+        servers:
+          - url: http://rooted:3000
+    oauth2-proxy:
+      loadBalancer:
+        servers:
+          - url: http://oauth2-proxy:4180
