@@ -25,6 +25,8 @@ export interface TreeNode {
   size_bytes: number;
   file_count: number;
   child_count: number;
+  /** How many files and folders inside could not be read, so that the size is too low. */
+  unreadable_count: number;
   modified_at: string | null;
   freshness: Freshness;
   /** Null unless comparing with another scan. */
@@ -32,7 +34,12 @@ export interface TreeNode {
   /** Largest first, and limited to the largest few. */
   children: TreeNode[];
   /** Everything in this folder that is not in `children`. */
-  other: { count: number; size_bytes: number; previous_size_bytes: number | null } | null;
+  other: {
+    count: number;
+    size_bytes: number;
+    unreadable_count: number;
+    previous_size_bytes: number | null;
+  } | null;
 }
 
 export interface TreeResponse {
@@ -149,12 +156,14 @@ export interface ChangesResponse {
   compare_scan: Scan;
   size_bytes: number;
   previous_size_bytes: number;
+  unreadable_count: number;
   changes: Array<{
     path: string;
     name: string;
     entry_type: EntryType;
     size_bytes: number;
     previous_size_bytes: number;
+    unreadable_count: number;
   }>;
 }
 
@@ -170,6 +179,8 @@ export interface HistoryPoint {
   completed_at: string;
   /** Null if the path did not exist then. */
   size_bytes: number | null;
+  /** How many files and folders the size leaves out because they could not be read. */
+  unreadable_count: number;
 }
 
 export function getHistory(
@@ -178,6 +189,31 @@ export function getHistory(
   range: HistoryRange,
 ): Promise<{ points: HistoryPoint[] }> {
   return apiFetch(`/api/history?${new URLSearchParams({ root_path: rootPath, path, range })}`);
+}
+
+/** Things that disappeared are normal during a scan, and nothing is missing because of them. */
+export type IssueCause = 'permission_denied' | 'read_error' | 'other' | 'disappeared';
+
+export interface IssuesQuery {
+  rootPath?: string;
+  path?: string;
+  scanId?: string;
+  cause?: IssueCause;
+  from?: number;
+}
+
+export interface IssuesResponse {
+  unreadable_count: number;
+  causes: Array<{ cause: IssueCause; count: number }>;
+  /** How many the server can list, which is limited for each scan. */
+  listed_count: number;
+  issues: Array<{ id: number; path: string; message: string; cause: IssueCause }>;
+}
+
+export function getIssues({ cause, ...query }: IssuesQuery): Promise<IssuesResponse> {
+  const params = treeParams(query);
+  if (cause) params.set('cause', cause);
+  return apiFetch<IssuesResponse>(`/api/issues?${params}`);
 }
 
 function treeParams({ rootPath, path, scanId, compareScanId, from }: TreeQuery): URLSearchParams {

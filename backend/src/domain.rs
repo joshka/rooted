@@ -92,6 +92,40 @@ pub struct ScanProgress {
     pub updated_at: DateTime<Utc>,
 }
 
+/// Why something could not be read, taken from the system error.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueCause {
+    PermissionDenied,
+    /// The disk or network failed.
+    ReadError,
+    Other,
+    /// It was deleted or moved during the scan. That is normal, and nothing is missing.
+    Disappeared,
+}
+
+impl IssueCause {
+    /// Return the database representation used in SQLite rows.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PermissionDenied => "permission_denied",
+            Self::ReadError => "read_error",
+            Self::Other => "other",
+            Self::Disappeared => "disappeared",
+        }
+    }
+
+    /// Parse a database value.
+    pub fn from_db(value: &str) -> Self {
+        match value {
+            "permission_denied" => Self::PermissionDenied,
+            "read_error" => Self::ReadError,
+            "disappeared" => Self::Disappeared,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// Non-fatal issue captured during scanning.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ScanIssue {
@@ -99,6 +133,7 @@ pub struct ScanIssue {
     pub scan_id: i64,
     pub path: String,
     pub message: String,
+    pub cause: IssueCause,
     pub created_at: DateTime<Utc>,
 }
 
@@ -114,6 +149,8 @@ pub struct PathNode {
     pub apparent_size_bytes: u64,
     pub file_count: u64,
     pub child_count: u64,
+    /// How many files and folders inside could not be read. The sizes leave those out.
+    pub unreadable_count: u64,
     pub modified_at: Option<DateTime<Utc>>,
     pub freshness: Freshness,
     pub source_scan_id: Option<i64>,
@@ -236,6 +273,8 @@ pub struct TreeNode {
     pub size_bytes: u64,
     pub file_count: u64,
     pub child_count: u64,
+    /// How many files and folders inside could not be read. The size leaves those out.
+    pub unreadable_count: u64,
     pub modified_at: Option<DateTime<Utc>>,
     pub freshness: Freshness,
     /// The size in the scan being compared with, or 0 if it did not exist then.
@@ -251,6 +290,7 @@ pub struct TreeNode {
 pub struct OtherNodes {
     pub count: u64,
     pub size_bytes: u64,
+    pub unreadable_count: u64,
     /// Includes items that have been deleted since.
     pub previous_size_bytes: Option<u64>,
 }
@@ -265,6 +305,9 @@ pub struct ChangesResponse {
     pub compare_scan: Scan,
     pub size_bytes: u64,
     pub previous_size_bytes: u64,
+    /// How many files and folders the two sizes leave out, as in [`TreeNode`].
+    pub unreadable_count: u64,
+    pub previous_unreadable_count: u64,
     /// Largest change first. None of them contains another.
     pub changes: Vec<Change>,
 }
@@ -279,6 +322,8 @@ pub struct Change {
     pub size_bytes: u64,
     /// Zero if it does not exist in the scan being compared with.
     pub previous_size_bytes: u64,
+    pub unreadable_count: u64,
+    pub previous_unreadable_count: u64,
 }
 
 /// Response payload for the size of a path over time.
@@ -297,6 +342,32 @@ pub struct HistoryPoint {
     pub completed_at: DateTime<Utc>,
     /// `None` if it did not exist then.
     pub size_bytes: Option<u64>,
+    /// How many files and folders the size leaves out because they could not be read.
+    pub unreadable_count: u64,
+}
+
+/// Response payload for what could not be read.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct IssuesResponse {
+    pub root_path: String,
+    pub path: String,
+    /// The scan that found these. For the present, later rescans are included.
+    pub scan: Option<Scan>,
+    /// How many files and folders are missing from the path's size. This is always exact.
+    pub unreadable_count: u64,
+    /// Counts for every cause, whichever one was asked for. Below the root they only cover the
+    /// paths that were stored.
+    pub causes: Vec<CauseCount>,
+    /// How many stored issues match, of which `issues` is one page.
+    pub listed_count: usize,
+    /// Sorted by path.
+    pub issues: Vec<ScanIssue>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CauseCount {
+    pub cause: IssueCause,
+    pub count: u64,
 }
 
 /// Scan progress endpoint payload.

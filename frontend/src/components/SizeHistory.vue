@@ -3,7 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 
 import type { HistoryPoint, HistoryRange } from '../composables/api';
 import { getHistory } from '../composables/api';
-import { formatBytes, formatChange, formatTime } from '../composables/format';
+import { formatChange, formatSize, formatTime } from '../composables/format';
 import SizeChart from './SizeChart.vue';
 
 const props = defineProps<{
@@ -80,7 +80,7 @@ const newestFirst = computed(() =>
                   {{ formatTime(point.completed_at) }}
                 </button>
               </td>
-              <td>{{ point.size_bytes === null ? 'did not exist' : formatBytes(point.size_bytes) }}</td>
+              <td>{{ point.size_bytes === null ? 'did not exist' : formatSize(point.size_bytes, point.unreadable_count) }}</td>
               <td>{{ point.change === null ? '' : formatChange(point.change) }}</td>
             </tr>
           </tbody>

@@ -12,11 +12,12 @@ function node(path: string, size: number, children: TreeNode[] = [], other = 0):
     size_bytes: size,
     file_count: 1,
     child_count: children.length,
+    unreadable_count: 0,
     modified_at: null,
     freshness: 'fresh',
     previous_size_bytes: null,
     children,
-    other: other ? { count: other, size_bytes: other, previous_size_bytes: null } : null,
+    other: other ? { count: other, size_bytes: other, unreadable_count: 0, previous_size_bytes: null } : null,
   };
 }
 
@@ -86,6 +87,17 @@ describe('layoutTree', () => {
     const page = Array.from({ length: 40 }, (_, i) => node(`/r/${i}.txt`, 10));
     const more = layoutTree(node('/r', 450, page, 5), 40, 2000, 1000).find((box) => box.kind === 'more');
     expect(more).toMatchObject({ name: '5 more', opens: { path: '/r', from: 80 } });
+  });
+
+  test('folding small items keeps count of what could not be read', () => {
+    const marked = files.map((file, i) => ({ ...file, unreadable_count: i === 0 || i > 4 ? 2 : 0 }));
+    const boxes = layoutTree(node('/r', 915, marked, 5), 0, 800, 600);
+    expect(boxes.map((box) => [box.name, box.unreadable])).toEqual([
+      ['0.txt', 2],
+      ['1.txt', 0],
+      ['2.txt', 0],
+      ['9 more', 4],
+    ]);
   });
 
   test('a folder of empty files still has visible tiles', () => {

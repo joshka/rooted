@@ -7,6 +7,7 @@ const point = (day: number, size: number | null = 1): HistoryPoint => ({
   scan_id: day,
   completed_at: new Date(Date.UTC(2026, 0, day)).toISOString(),
   size_bytes: size,
+  unreadable_count: 0,
 });
 const days = (points: HistoryPoint[]) => runs(points).map((run) => run.map((p) => p.scan_id));
 

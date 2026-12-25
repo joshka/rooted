@@ -13,6 +13,15 @@ export function formatBytes(value: number): string {
   return `${scaled.toFixed(unit > 0 && scaled < 9.95 ? 1 : 0)} ${UNITS[unit]}`;
 }
 
+/** A size that is marked as too low if something in it could not be read. */
+export function formatSize(value: number, unreadableCount: number): string {
+  return unreadableCount > 0 ? `≥ ${formatBytes(value)}` : formatBytes(value);
+}
+
+export function formatUnreadable(count: number): string {
+  return `${count.toLocaleString('en')} ${count === 1 ? 'item' : 'items'} could not be read`;
+}
+
 /** A change in size. The sign is always there, so colour is never the only clue. */
 export function formatChange(value: number): string {
   if (value === 0) return 'no change';

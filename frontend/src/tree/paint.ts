@@ -1,4 +1,4 @@
-import { formatBytes, formatChange } from '../composables/format';
+import { formatChange, formatSize, formatUnreadable } from '../composables/format';
 import { CHANGE_FOLDER_COLOR, changeColor, folderColor, tileColor } from './colors';
 import type { Box } from './layout';
 
@@ -19,5 +19,11 @@ export function paintByChange(folderSize: number): Paint {
 
 /** The figure a box shows: its size, or how much it changed when comparing. */
 export function figureOf(box: Box): string {
-  return box.change === null ? formatBytes(box.size) : formatChange(box.change);
+  return box.change === null ? formatSize(box.size, box.unreadable) : formatChange(box.change);
+}
+
+/** What a screen reader says about a box, whose mark for unreadable contents it cannot see. */
+export function labelOf(box: Box): string {
+  const label = `${box.name}, ${figureOf(box)}`;
+  return box.unreadable > 0 ? `${label}, ${formatUnreadable(box.unreadable)}` : label;
 }

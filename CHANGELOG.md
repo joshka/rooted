@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+- Say what a scan could not read, grouped by cause, and mark every size that leaves something out. Add
+  `GET /api/issues`. A scan now fails if the root itself cannot be read, instead of showing an empty
+  disk.
 - Send alerts to a webhook when a disk is nearly full, a folder jumps in size or a scan fails. See
   `docs/alerts.md`.
 - Show the free space of the disk, and when it will be full, under the treemap.

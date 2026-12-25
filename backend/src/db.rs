@@ -10,6 +10,7 @@
 //! - [`view`] combines the running and saved scans into what a root looks like,
 //! - [`changes`] names what grew or shrank between two scans,
 //! - [`history`] follows the size of one path over time,
+//! - [`issues`] keeps what could not be read, and why,
 //! - [`tree`] builds the nested response for the treemap,
 //! - [`retention`] removes old scans,
 //! - this module keeps the scan records and builds the API responses.
@@ -22,6 +23,7 @@ mod changes;
 pub mod disk_samples;
 mod figures;
 pub mod history;
+pub mod issues;
 mod items;
 mod partial;
 pub mod retention;
@@ -44,13 +46,14 @@ use chrono::{DateTime, TimeDelta, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use tracing::error;
 
+use self::issues::recent_issues;
 use self::retention::Retention;
 use self::running::RunningScan;
 use self::view::{Contents, Running, View, name_of};
 use crate::domain::{
     Breadcrumb, DiffItem, DiffResponse, DiffSummary, EffectiveScan, EntryType, Freshness,
-    OverviewResponse, PathNode, PathResponse, ProgressResponse, Scan, ScanIssue, ScanProgress,
-    ScanStatus, SmallFiles, TreemapResponse,
+    OverviewResponse, PathNode, PathResponse, ProgressResponse, Scan, ScanProgress, ScanStatus,
+    SmallFiles, TreemapResponse,
 };
 use crate::scanner::cancel::CancelFlag;
 
@@ -181,25 +184,6 @@ impl Repository {
             .get(&scan_id)
             .cloned()
             .ok_or_else(|| anyhow!("scan {scan_id} is not running"))
-    }
-
-    /// Record non-fatal scan issues, given as paths and messages, in one transaction.
-    pub fn add_issues(&self, scan_id: i64, issues: &[(String, String)]) -> anyhow::Result<()> {
-        if issues.is_empty() {
-            return Ok(());
-        }
-        let mut writer = self.writer()?;
-        let transaction = writer.transaction().context("begin saving scan issues")?;
-        for (path, message) in issues {
-            transaction
-                .execute(
-                    "INSERT INTO scan_issue (scan_id, path, message, created_at)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![scan_id, path, message, Utc::now().to_rfc3339()],
-                )
-                .with_context(|| format!("insert scan issue for {path}"))?;
-        }
-        transaction.commit().context("save scan issues")
     }
 
     /// Save the results of a running scan and complete it, in one transaction, then remove scans
@@ -691,29 +675,6 @@ fn read_scan(row: &Row<'_>) -> rusqlite::Result<Scan> {
     })
 }
 
-/// The latest non-fatal issues of a scan.
-fn recent_issues(connection: &Connection, scan: Option<&Scan>) -> anyhow::Result<Vec<ScanIssue>> {
-    let Some(scan) = scan else {
-        return Ok(Vec::new());
-    };
-    let issues = connection
-        .prepare_cached(
-            "SELECT id, scan_id, path, message, created_at FROM scan_issue
-             WHERE scan_id = ?1 ORDER BY id DESC LIMIT 20",
-        )?
-        .query_map([scan.id], |row| {
-            Ok(ScanIssue {
-                id: row.get(0)?,
-                scan_id: row.get(1)?,
-                path: row.get(2)?,
-                message: row.get(3)?,
-                created_at: row.get(4)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    Ok(issues)
-}
-
 /// A path's own figures and its contents, largest first. An unknown path is shown as empty.
 fn describe(view: &View<'_>, path: &str) -> anyhow::Result<(PathNode, Vec<PathNode>, SmallFiles)> {
     let Some(node) = view.find(path)? else {
@@ -725,6 +686,7 @@ fn describe(view: &View<'_>, path: &str) -> anyhow::Result<(PathNode, Vec<PathNo
             apparent_size_bytes: 0,
             file_count: 0,
             child_count: 0,
+            unreadable_count: 0,
             modified_at: None,
             freshness: Freshness::Unknown,
             source_scan_id: None,

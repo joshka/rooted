@@ -24,7 +24,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use chrono::Utc;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use self::cancel::{CancelFlag, Cancelled};
 use self::exclusions::Exclusions;
@@ -33,8 +33,9 @@ use self::speed::{Speed, lower_priority};
 use self::tree::{NodeId, ScanTree};
 use self::walk::{FoundKind, WalkEvent, WalkRules, walk};
 use crate::db::Repository;
+use crate::db::issues::NewIssues;
 use crate::db::running::RunningScan;
-use crate::domain::ScanProgress;
+use crate::domain::{IssueCause, ScanProgress};
 
 /// How often live counters are updated and newly found issues are saved.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -150,9 +151,17 @@ fn scan_and_save(
                 let id = running.write()?.tree.add(entry)?;
                 progress.found(id, kind);
             }
-            WalkEvent::Unreadable { path, message } => {
-                warn!("skipping {}: {message}", path.display());
-                progress.issues.push((lossy(&path), message));
+            WalkEvent::Unreadable {
+                path,
+                directory,
+                cause,
+                message,
+            } => {
+                debug!("skipping {}: {message}", path.display());
+                if cause != IssueCause::Disappeared {
+                    running.write()?.tree.add_unreadable(directory)?;
+                }
+                progress.issues.add(|| lossy(&path), cause, message);
             }
             WalkEvent::BranchFinished(directory) => {
                 let mut found = running.write()?;
@@ -167,12 +176,20 @@ fn scan_and_save(
 
     let walked = started.elapsed();
     progress.save()?;
-    let entries = running.read()?.tree.nodes().len();
+    let (entries, unreadable) = {
+        let found = running.read()?;
+        let nodes = found.tree.nodes();
+        let unreadable = nodes.first().map_or(0, |root| root.counted.unreadable);
+        (nodes.len(), unreadable)
+    };
     repository.complete_scan(scan_id, cancel)?;
     info!(
         "scanned {entries} entries in {walked:.2?}, finished in {:.2?}",
         started.elapsed()
     );
+    if unreadable > 0 {
+        warn!("{unreadable} files and folders could not be read, so sizes are too low");
+    }
     Ok(())
 }
 
@@ -185,7 +202,7 @@ struct Progress<'a> {
     files: u64,
     directories: u64,
     current_directory: NodeId,
-    issues: Vec<(String, String)>,
+    issues: NewIssues,
     saved_at: Instant,
 }
 
@@ -204,7 +221,7 @@ impl<'a> Progress<'a> {
             files: 0,
             directories: 0,
             current_directory: 0,
-            issues: Vec::new(),
+            issues: NewIssues::default(),
             saved_at: Instant::now(),
         }
     }
@@ -221,8 +238,8 @@ impl<'a> Progress<'a> {
     }
 
     fn save(&mut self) -> anyhow::Result<()> {
-        self.repository.add_issues(self.scan_id, &self.issues)?;
-        self.issues.clear();
+        self.repository
+            .save_issues(self.scan_id, &mut self.issues)?;
         let (current_path, bytes_observed) = {
             let found = self.running.read()?;
             // Nothing is read for a rescan of a folder that has gone.

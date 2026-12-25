@@ -72,7 +72,7 @@ Returns the effective scan context, including:
 - the current running scan
 - the previous completed scan
 - live counters while the scan is running
-- recent `scan_issue` rows
+- the latest 20 paths that could not be read, in `issues`
 
 ## `GET /api/status`
 
@@ -111,6 +111,9 @@ a size and `file_count` of 0.
 Files below 1 MiB are not listed one by one. Wherever `children` are returned, `small_files` covers
 the rest of the folder with a `count`, `size_bytes`, `apparent_size_bytes` and `file_count`, so the
 two add up to the folder's total. Asking for such a file by its path returns an empty result.
+
+`unreadable_count` is how many files and folders at or below a path could not be read. If it is not
+0, the sizes are too low. See [`GET /api/issues`](#get-apiissues).
 
 ## `GET /api/overview`
 
@@ -170,6 +173,30 @@ named as a whole. Changes never overlap, and a moved folder is one deletion and 
 need not add up to the total: changes to small files next to a larger change are left out.
 
 It is a 404 if there is no scan to compare with or the path is in neither.
+
+## `GET /api/issues`
+
+Query parameters:
+
+- `root_path` optional configured root
+- `path` optional folder, defaulting to the root
+- `scan_id` optional specific scan, defaulting to the present
+- `cause` optional cause to list
+- `from` optional number of issues to skip
+
+Returns what could not be read at or below a path:
+
+- `unreadable_count`: how many files and folders are missing from the path's size
+- `causes`: a `count` for each `cause`
+- `issues`: up to 100, sorted by path, each with a `path`, `cause` and `message`
+- `listed_count`: how many issues there are to page through with `from`
+
+The causes are `permission_denied`, `read_error` (the disk or network failed), `other` and
+`disappeared`. The last is for things deleted during the scan. That is normal, and
+`unreadable_count` leaves it out.
+
+Everything is counted, but only the first 1,000 paths of a scan are stored. Below the root, `causes`
+covers only those. A folder that cannot be entered is listed once, without what is inside it.
 
 ## `GET /api/history`
 

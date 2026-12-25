@@ -61,6 +61,9 @@ impl Repository {
             }
             let size =
                 |node: &Option<ViewNode>| node.as_ref().map_or(0, |node| node.node.size_bytes);
+            let unreadable = |node: &Option<ViewNode>| {
+                node.as_ref().map_or(0, |node| node.node.unreadable_count)
+            };
             Ok(Some(ChangesResponse {
                 root_path: root_path.to_string(),
                 path: path.to_string(),
@@ -68,6 +71,8 @@ impl Repository {
                 compare_scan,
                 size_bytes: size(&pair.now),
                 previous_size_bytes: size(&pair.before),
+                unreadable_count: unreadable(&pair.now),
+                previous_unreadable_count: unreadable(&pair.before),
                 changes: largest_changes(view, &view_before, &pair)?,
             }))
         })
@@ -115,6 +120,9 @@ impl Pair {
             self.before.map(|node| node.node),
         );
         let (size_bytes, previous_size_bytes) = (size(&now), size(&before));
+        let unreadable =
+            |node: &Option<PathNode>| node.as_ref().map_or(0, |node| node.unreadable_count);
+        let (unreadable_count, previous_unreadable_count) = (unreadable(&now), unreadable(&before));
         let shown = now.or(before)?;
         Some(Change {
             path: shown.path,
@@ -122,6 +130,8 @@ impl Pair {
             entry_type: shown.entry_type,
             size_bytes,
             previous_size_bytes,
+            unreadable_count,
+            previous_unreadable_count,
         })
     }
 }

@@ -27,6 +27,8 @@ export interface Box {
   size: number;
   /** How much it grew, or null when not comparing. */
   change: number | null;
+  /** How many files and folders inside could not be read, so that the size is too low. */
+  unreadable: number;
   /** A scan is running and has not reached this yet. */
   isWaiting: boolean;
   /** What a click opens, or null if there is nothing to open. */
@@ -193,6 +195,7 @@ function itemsToDraw(node: TreeNode, from: number, shown: number): Item[] {
   const other = node.other ?? {
     count: 0,
     size_bytes: 0,
+    unreadable_count: 0,
     previous_size_bytes: node.previous_size_bytes === null ? null : 0,
   };
   const items = children.slice(0, shown).map((child): Item => {
@@ -205,6 +208,7 @@ function itemsToDraw(node: TreeNode, from: number, shown: number): Item[] {
       size: child.size_bytes,
       weight: child.size_bytes,
       change: changeOf(child),
+      unreadable: child.unreadable_count,
       isWaiting: child.freshness === 'stale',
       opens: isFolder ? { path: child.path, from: 0 } : null,
       node: child,
@@ -224,6 +228,7 @@ function itemsToDraw(node: TreeNode, from: number, shown: number): Item[] {
       size,
       weight: moreWeight(size, items.reduce((sum, item) => sum + item.size, 0)),
       change: folded.reduce((sum, child) => addChange(sum, changeOf(child)), changeOf(other)),
+      unreadable: folded.reduce((sum, child) => sum + child.unreadable_count, other.unreadable_count),
       isWaiting: folded.length > 0 && folded.every((child) => child.freshness === 'stale'),
       opens: mayHaveMore ? { path: node.path, from: from + shown } : null,
     });

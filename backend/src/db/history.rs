@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 
 use super::Repository;
-use super::items::{self, NO_PARENT};
+use super::items::{self, NO_PARENT, State};
 use super::view::names_below;
 use crate::domain::{HistoryPoint, HistoryResponse};
 
@@ -52,6 +52,7 @@ fn scans_since(
                 scan_id: row.get(0)?,
                 completed_at: row.get(1)?,
                 size_bytes: None,
+                unreadable_count: 0,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -78,13 +79,14 @@ fn fill_in_sizes(
     let Some(item) = item else {
         return Ok(false);
     };
-    let mut changes = items::sizes(connection, item)?.into_iter().peekable();
-    let mut size = None;
+    let mut changes = items::states(connection, item)?.into_iter().peekable();
+    let mut state = State::REMOVED;
     for point in points {
         while let Some((_, changed)) = changes.next_if(|(scan_id, _)| *scan_id <= point.scan_id) {
-            size = changed;
+            state = changed;
         }
-        point.size_bytes = size;
+        point.size_bytes = state.exists().then_some(state.size_bytes);
+        point.unreadable_count = state.unreadable_count;
     }
     Ok(true)
 }

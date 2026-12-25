@@ -7,6 +7,7 @@ mod config;
 mod diff;
 mod disk;
 mod history;
+mod issues;
 mod live;
 mod metrics;
 mod progress;

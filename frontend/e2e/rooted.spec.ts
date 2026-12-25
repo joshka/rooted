@@ -250,6 +250,34 @@ test('growth shows what changed since another scan', async ({ page }) => {
   await expect(list).toHaveCount(0);
 });
 
+test('what could not be read is marked and explained', async ({ page }) => {
+  test.skip(process.getuid?.() === 0, 'permissions do not stop root');
+  const locked = path.resolve(screenshotDir, '..', 'scan-root', 'alpha', 'locked');
+  fs.mkdirSync(locked);
+  fs.chmodSync(locked, 0);
+  try {
+    await page.goto('/');
+    await expect(folder(page, 'alpha')).toBeVisible();
+    await page.getByRole('button', { name: 'Scan now' }).click();
+    await page.getByRole('button', { name: '1 item could not be read', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '1 item could not be read' });
+    await expect(dialog.getByRole('heading', { name: 'Permission denied (1)' })).toBeVisible();
+    await expect(dialog.getByRole('listitem')).toContainText('/alpha/locked');
+    await expect(dialog.getByRole('link')).toHaveAttribute('href', /which-user-it-runs-as$/);
+
+    // Escape closes the dialog without also leaving the folder.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(folder(page, 'alpha')).toHaveAccessibleName(/^alpha, ≥ .* 1 item could not be read$/);
+    await expect(tile(page, 'beta')).toHaveAccessibleName(/^beta, \d+ B$/);
+    await expect(page.locator('.description')).toContainText('Using ≥');
+  } finally {
+    // Later runs have to be able to delete it.
+    fs.chmodSync(locked, 0o700);
+    fs.rmdirSync(locked);
+  }
+});
+
 test('every item in a large folder can be reached', async ({ page }) => {
   const large = path.resolve(screenshotDir, '..', 'scan-root', 'large');
   fs.mkdirSync(large);

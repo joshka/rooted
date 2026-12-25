@@ -18,7 +18,8 @@ use crate::config::Root;
 use crate::db::search::Search;
 use crate::domain::RunScanRequest;
 use crate::domain::{
-    ChangesResponse, HistoryResponse, Scan, SearchResponse, SuggestionResponse, TreeResponse,
+    ChangesResponse, HistoryResponse, IssueCause, IssuesResponse, Scan, SearchResponse,
+    SuggestionResponse, TreeResponse,
 };
 use crate::live::{self, StatusReader};
 use crate::scanner::partial;
@@ -334,6 +335,35 @@ pub async fn tree(
             query.compare_scan_id,
             query.from,
         )
+        .map_err(ApiError::from)?
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found(format!("{path} was not found in that scan")))
+}
+
+/// Query parameters for what could not be read.
+#[derive(Debug, Deserialize)]
+pub struct IssuesQuery {
+    pub root_path: Option<String>,
+    pub scan_id: Option<i64>,
+    pub path: Option<String>,
+    pub cause: Option<IssueCause>,
+    /// How many issues to skip.
+    #[serde(default)]
+    pub from: usize,
+}
+
+/// Return what could not be read, and why.
+pub async fn issues(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<IssuesQuery>,
+) -> Result<Json<IssuesResponse>, ApiError> {
+    let root_path = state
+        .resolve_root(query.root_path.as_deref())
+        .map_err(ApiError::from)?;
+    let path = query.path.unwrap_or_else(|| root_path.clone());
+    state
+        .repository
+        .issues(&root_path, &path, query.scan_id, query.cause, query.from)
         .map_err(ApiError::from)?
         .map(Json)
         .ok_or_else(|| ApiError::not_found(format!("{path} was not found in that scan")))

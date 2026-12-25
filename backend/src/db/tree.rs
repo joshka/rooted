@@ -155,6 +155,7 @@ fn tree_node(
     let mut other = OtherNodes {
         count: contents.small_files.count + folded.len() as u64,
         size_bytes: contents.small_files.size_bytes + folded.iter().map(size).sum::<u64>(),
+        unreadable_count: folded.iter().map(|node| node.node.unreadable_count).sum(),
         previous_size_bytes: tree.previous_size_bytes,
     };
     if let Some(rest) = &mut other.previous_size_bytes {
@@ -194,6 +195,7 @@ fn without_children(node: PathNode) -> TreeNode {
         size_bytes: node.size_bytes,
         file_count: node.file_count,
         child_count: node.child_count,
+        unreadable_count: node.unreadable_count,
         modified_at: node.modified_at,
         freshness: node.freshness,
         previous_size_bytes: None,
@@ -210,6 +212,7 @@ fn empty_root(root_path: &str) -> TreeNode {
         size_bytes: 0,
         file_count: 0,
         child_count: 0,
+        unreadable_count: 0,
         modified_at: None,
         freshness: Freshness::Unknown,
         previous_size_bytes: None,

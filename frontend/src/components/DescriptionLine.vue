@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 
 import type { Disk, Status, TreeResponse } from '../composables/api';
-import { formatBytes, formatChange, formatDate, formatDisk } from '../composables/format';
+import { formatChange, formatDate, formatDisk, formatSize, formatUnreadable } from '../composables/format';
 import { rescanText, statusDetail, statusText } from '../composables/statusText';
 import type { Box } from '../tree/layout';
 import { changeOf } from '../tree/layout';
@@ -16,8 +16,9 @@ const props = defineProps<{
   disk?: Disk;
 }>();
 
-function sizeText(size: number, change: number | null): string {
-  return change === null ? formatBytes(size) : `${formatBytes(size)} (${formatChange(change)})`;
+function sizeText(bytes: number, unreadable: number, change: number | null): string {
+  const size = formatSize(bytes, unreadable);
+  return change === null ? size : `${size} (${formatChange(change)})`;
 }
 
 /** Disk figures are about now and the whole root, so they are only shown with its summary. */
@@ -33,9 +34,13 @@ const DISK_NOTE =
 const text = computed(() => {
   const { box, tree, from, status, isOldScan } = props;
   if (box) {
-    return [box.kind === 'more' ? `${box.path}, ${box.name}` : box.path, sizeText(box.size, box.change)];
+    const size = sizeText(box.size, box.unreadable, box.change);
+    return [
+      box.kind === 'more' ? `${box.path}, ${box.name}` : box.path,
+      box.unreadable > 0 ? `${size}, ${formatUnreadable(box.unreadable)}` : size,
+    ];
   }
-  const size = sizeText(tree.node.size_bytes, changeOf(tree.node));
+  const size = sizeText(tree.node.size_bytes, tree.node.unreadable_count, changeOf(tree.node));
   let summary = tree.path === tree.root_path ? `Using ${size}` : `${tree.path}, ${size}`;
   if (from > 0) summary = `${tree.path}, without its ${from === 1 ? 'largest item' : `${from} largest items`}`;
   if (tree.compare_scan) {

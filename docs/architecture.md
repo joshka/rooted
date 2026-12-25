@@ -64,7 +64,8 @@ The parts live in [`backend/src/db/`](../backend/src/db/):
 - `item`: every path once, as a parent and a name. A root has parent 0 and its full path as its name.
 - `item_change`: what an item became in a scan: its kind, sizes, counts and modification time. A
   removed item gets a row saying so, and so does everything that was inside it.
-- `scan_issue`: paths that could not be read, so a scan can succeed without hiding what it missed.
+- `scan_issue`: paths that could not be read and why, at most 1,000 for a scan.
+- `scan_issue_count`: how many there were for each cause, including those past the limit.
 
 An item has a row only for the scans in which it changed. Its state at any scan is its latest row at
 or before that scan, so one folder can be read at any time in history without loading the rest, and
@@ -78,6 +79,16 @@ only count towards their folder's total, and the API reports them together as wh
 listed children do not account for. Once a file has been stored it is followed until it is deleted,
 whatever size it becomes. A file that grows past the threshold therefore looks new in that scan, and
 the small files figure drops by its old size.
+
+### What could not be read
+
+A scan carries on when it cannot read something. Every folder stores how many files and folders at
+or below it are missing from its size, added up like the size itself, so any total can be marked
+as too low at any scan. If a folder's permissions hide everything in it, that is one problem and
+not one for each entry. Things deleted while the scan runs are counted by cause, but nothing is
+missing because of them, so they do not mark a folder.
+
+If the root itself cannot be read or entered, the scan fails and the last completed one stays.
 
 ### Saving
 
