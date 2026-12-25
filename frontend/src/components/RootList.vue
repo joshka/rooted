@@ -11,10 +11,17 @@ const props = defineProps<{ roots: RootStatus[] }>();
 const disks = shallowRef<Disk[]>([]);
 const sizes = ref<Record<string, number>>({});
 
-/** Roots on one disk share its free space, so they show the same figure. */
+const diskOf = (path: string) => disks.value.find((each) => each.roots.includes(path));
+
 function free(path: string): string {
-  const disk = disks.value.find((each) => each.roots.includes(path));
+  const disk = diskOf(path);
   return disk ? `${formatBytes(disk.available_bytes)} of ${formatBytes(disk.total_bytes)}` : '–';
+}
+
+/** The other roots on this root's disk, which share the same free space. */
+function sharedWith(path: string): string {
+  const others = props.roots.filter((root) => root.path !== path && diskOf(path)?.roots.includes(root.path));
+  return others.map((root) => root.name).join(', ');
 }
 
 onMounted(() => {
@@ -53,7 +60,10 @@ onMounted(() => {
               <div v-if="root.name !== root.path" class="quiet">{{ root.path }}</div>
             </td>
             <td>{{ root.path in sizes ? formatBytes(sizes[root.path]) : '–' }}</td>
-            <td>{{ free(root.path) }}</td>
+            <td>
+              {{ free(root.path) }}
+              <div v-if="sharedWith(root.path)" class="quiet">Shared with {{ sharedWith(root.path) }}</div>
+            </td>
             <td>{{ root.last_scan?.completed_at ? formatAgo(root.last_scan.completed_at) : 'Not yet' }}</td>
           </tr>
         </tbody>

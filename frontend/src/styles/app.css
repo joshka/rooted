@@ -659,6 +659,24 @@ th {
   font-weight: 500;
 }
 
+/* The actions take a row of their own before they squeeze the folder's path out. */
+@media (max-width: 960px) {
+  .top-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .top-bar .folder-path {
+    flex: 1 1 100%;
+  }
+
+  .top-bar-actions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
 @media (max-width: 600px) {
   .description span.with-disk {
     white-space: normal;
@@ -701,6 +719,48 @@ th {
   .top-bar h1 {
     font-size: 15px;
   }
+}
+
+.more-menu {
+  position: relative;
+}
+
+.more-menu summary {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.more-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-menu-items {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  right: 0;
+  display: grid;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+}
+
+.more-menu-items :is(a, button) {
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  text-align: left;
+}
+
+.more-menu-items :is(a, button):hover {
+  background: var(--line);
 }
 
 /* List of roots */
