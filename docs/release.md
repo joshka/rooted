@@ -18,6 +18,8 @@ The tags ending in `-amd64` and `-arm64` are the two halves of each version. Lea
 
 1. Open a PR that:
    - sets `version` in `backend/Cargo.toml`, and runs `cargo check` to update `Cargo.lock`
+   - sets the same version in `frontend/package.json` and `frontend/package-lock.json`, by running
+     `npm version 0.2.0 --no-git-tag-version` in `frontend/`
    - renames `Unreleased` in `CHANGELOG.md` to `[0.2.0] - 2026-01-31`, with the real version and
      date, and adds a new empty `Unreleased` section above it
 

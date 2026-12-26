@@ -99,6 +99,8 @@ point `SSL_CERT_FILE` at it:
       - ./ca.crt:/etc/rooted-ca.crt:ro
 ```
 
+When running rooted directly on macOS or Windows, trust the authority in the system instead.
+
 ## Settings
 
 | Setting                                              | Purpose                                               |
