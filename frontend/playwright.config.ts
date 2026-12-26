@@ -26,7 +26,8 @@ export default defineConfig({
   webServer: {
     command: 'node ./e2e/start-rooted.mjs',
     url: `http://127.0.0.1:${port}/api/scans`,
-    reuseExistingServer: !process.env.CI,
+    // The tests start scans, so never run them against a server that is already there.
+    reuseExistingServer: false,
     timeout: 120_000,
     cwd: frontendDir,
   },
