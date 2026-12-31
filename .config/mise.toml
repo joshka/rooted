@@ -3,11 +3,11 @@
 # runs, apart from the container image and the actions lockfile.
 
 [tools]
-rust = { version = "1.100.1", components = "clippy,rustfmt" }
+rust = { version = "1.101.0", components = "clippy,rustfmt" }
 node = "26"
 "aqua:EmbarkStudios/cargo-deny" = "0.22.3"
 "aqua:crate-ci/typos" = "1.53.0"
-"aqua:rvben/rumdl" = "0.4.3"
+"aqua:rvben/rumdl" = "0.4.4"
 "github:bnjbvr/cargo-machete" = "0.10.1"
 "github:jdx/arbitre" = "3.1.0"
 "github:nextest-rs/nextest" = { version = "cargo-nextest-0.9.152", bin = "cargo-nextest" }
